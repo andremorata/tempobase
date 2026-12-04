@@ -115,8 +115,11 @@ export function correctionKeyFor(entryId: string, changes: EntryChanges): string
   return `mcp-fix-${createHash("sha256").update(canonical).digest("hex").slice(0, 28)}`;
 }
 
-/** Stable per entry, so a retried or repeated prepare returns the same operation. */
-export function idempotencyKeyFor(payload: EntryPayload): string {
+/**
+ * Stable per entry, so a retried or repeated prepare returns the same operation. Direct saves use
+ * another prefix, so a saved entry and a prepared one never share a key.
+ */
+export function idempotencyKeyFor(payload: EntryPayload, prefix = "mcp"): string {
   const canonical = JSON.stringify([
     payload.startTime,
     payload.endTime,
@@ -125,7 +128,7 @@ export function idempotencyKeyFor(payload: EntryPayload): string {
     payload.taskId,
     payload.isBillable,
   ]);
-  return `mcp-${createHash("sha256").update(canonical).digest("hex").slice(0, 32)}`;
+  return `${prefix}-${createHash("sha256").update(canonical).digest("hex").slice(0, 32)}`;
 }
 
 /** The preview link on the configured host, built from the id so the server response cannot redirect it. */

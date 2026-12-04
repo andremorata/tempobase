@@ -67,19 +67,24 @@ export function samePayload(a: EntryPayload, b: EntryPayload): boolean {
 
 // ─── correct_entry ─────────────────────────────────────────────────────────
 
-export const PrepareCorrectionSchema = z
-  .object({
-    kind: z.literal(CORRECT_ENTRY),
-    idempotencyKey: z.string().trim().min(1).max(100),
-    entryId: z.string().uuid(),
-    startTime: z.string().datetime().optional(),
-    endTime: z.string().datetime().optional(),
-    description: z.string().max(1000).nullable().optional(),
-    projectId: z.string().uuid().nullable().optional(),
-    taskId: z.string().uuid().nullable().optional(),
-    isBillable: z.boolean().optional(),
-  })
-  .refine((input) => PAYLOAD_KEYS.some((key) => input[key] !== undefined), { message: "Nothing to correct" });
+const EntryChangesFields = z.object({
+  startTime: z.string().datetime().optional(),
+  endTime: z.string().datetime().optional(),
+  description: z.string().max(1000).nullable().optional(),
+  projectId: z.string().uuid().nullable().optional(),
+  taskId: z.string().uuid().nullable().optional(),
+  isBillable: z.boolean().optional(),
+});
+const hasChanges = (input: z.infer<typeof EntryChangesFields>) => PAYLOAD_KEYS.some((key) => input[key] !== undefined);
+
+/** The fields a direct correction (`write` scope) changes. */
+export const EntryChangesSchema = EntryChangesFields.refine(hasChanges, { message: "Nothing to correct" });
+
+export const PrepareCorrectionSchema = EntryChangesFields.extend({
+  kind: z.literal(CORRECT_ENTRY),
+  idempotencyKey: z.string().trim().min(1).max(100),
+  entryId: z.string().uuid(),
+}).refine(hasChanges, { message: "Nothing to correct" });
 
 /** Only the fields the caller asked to change; the rest of the entry is never written. */
 export type EntryChanges = Partial<EntryPayload>;
@@ -91,7 +96,7 @@ export interface CorrectionPayload {
   before: EntryPayload;
 }
 
-export function toEntryChanges(input: z.infer<typeof PrepareCorrectionSchema>): EntryChanges {
+export function toEntryChanges(input: z.infer<typeof EntryChangesFields>): EntryChanges {
   const changes: EntryChanges = {};
   if (input.startTime !== undefined) changes.startTime = new Date(input.startTime).toISOString();
   if (input.endTime !== undefined) changes.endTime = new Date(input.endTime).toISOString();

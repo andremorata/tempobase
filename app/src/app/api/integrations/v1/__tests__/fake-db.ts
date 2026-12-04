@@ -267,7 +267,7 @@ export function createFakeDb(now: Date) {
       },
       findFirst: async ({ where }: { where: Where }) => {
         const row = timeEntries.find((e) => matchesWhere(e, where));
-        return row ? { ...row } : null;
+        return row ? withRelations(row) : null;
       },
       findMany: async ({
         where,

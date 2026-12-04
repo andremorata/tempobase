@@ -14,7 +14,11 @@ import { AuthError } from "./helpers";
 
 export const INTEGRATION_TOKEN_PREFIX = "tbp_";
 export const INTEGRATION_TOKEN_MAX_DAYS = 90;
-export const INTEGRATION_SCOPES = ["read", "create", "correct"] as const;
+/**
+ * `create` and `correct` only prepare writes the user confirms in the app. `write` saves, corrects
+ * and deletes the owner's entries directly, without that confirmation; it is opt-in per token.
+ */
+export const INTEGRATION_SCOPES = ["read", "create", "correct", "write"] as const;
 export type IntegrationScope = (typeof INTEGRATION_SCOPES)[number];
 
 const TOKEN_PATTERN = /^tbp_[A-Za-z0-9_-]{43}$/;
@@ -30,7 +34,10 @@ export function generateIntegrationToken() {
 
 export interface IntegrationCaller {
   tokenId: string;
+  tokenName: string;
   userId: string;
+  email: string;
+  name: string;
   accountId: string;
   role: UserRole;
   scopes: string[];
@@ -52,6 +59,7 @@ export async function authenticateIntegration(
     where: { tokenHash: hashIntegrationToken(token) },
     select: {
       id: true,
+      name: true,
       accountId: true,
       userId: true,
       scopes: true,
@@ -61,6 +69,9 @@ export async function authenticateIntegration(
         select: {
           id: true,
           accountId: true,
+          email: true,
+          firstName: true,
+          lastName: true,
           role: true,
           isActive: true,
           isDeleted: true,
@@ -94,7 +105,10 @@ export async function authenticateIntegration(
   const access = await getMemberAccess(user.id, row.accountId, user.role);
   return {
     tokenId: row.id,
+    tokenName: row.name,
     userId: user.id,
+    email: user.email ?? "",
+    name: [user.firstName, user.lastName].filter(Boolean).join(" "),
     accountId: row.accountId,
     role: user.role,
     scopes: row.scopes,

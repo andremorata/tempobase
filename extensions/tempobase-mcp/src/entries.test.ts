@@ -60,6 +60,9 @@ test("derives the same idempotency key for the same entry and a different one ot
   assert.equal(idempotencyKeyFor(a), idempotencyKeyFor(b));
   assert.notEqual(idempotencyKeyFor(a), idempotencyKeyFor(c));
   assert.match(idempotencyKeyFor(a), /^mcp-[0-9a-f]{32}$/);
+  // A direct save never reuses the key of a prepared entry.
+  assert.match(idempotencyKeyFor(a, "mcp-save"), /^mcp-save-[0-9a-f]{32}$/);
+  assert.equal(idempotencyKeyFor(a, "mcp-save").slice(-32), idempotencyKeyFor(a).slice(-32));
 });
 
 test("builds the confirm link on the configured host from the operation id only", () => {

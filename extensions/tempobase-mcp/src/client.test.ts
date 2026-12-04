@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { apiGet, apiPost, loadConfig } from "./client.ts";
+import { apiGet, apiPost, apiWrite, loadConfig } from "./client.ts";
 
 test("requires TEMPOBASE_URL", () => {
   assert.throws(() => loadConfig({}), /TEMPOBASE_URL/);
@@ -98,6 +98,24 @@ test("apiPost retries once after a connection failure with the same body", async
   assert.equal(bodies.length, 2);
   assert.equal(bodies[0], bodies[1]);
   assert.equal(JSON.parse(bodies[0]!).idempotencyKey, "k1");
+});
+
+test("apiWrite keeps the method on retry and sends no body for DELETE", async () => {
+  const seen: Array<[string | undefined, unknown, string]> = [];
+  let calls = 0;
+  const flaky = (async (url: URL | string, init?: RequestInit) => {
+    seen.push([init?.method, init?.body, String(url)]);
+    if (++calls === 1) throw new TypeError("fetch failed");
+    return new Response(JSON.stringify({ entry: { id: "e1" } }), { status: 200 });
+  }) as typeof fetch;
+
+  await apiWrite(CONFIG, "DELETE", "time-entries/e1", undefined, { fetch: flaky, readToken: () => "t" });
+
+  assert.deepEqual(seen.map(([method, body]) => [method, body]), [
+    ["DELETE", undefined],
+    ["DELETE", undefined],
+  ]);
+  assert.match(seen[0]![2], /\/api\/integrations\/v1\/time-entries\/e1$/);
 });
 
 test("apiPost gives up after the second connection failure and does not retry HTTP errors", async () => {

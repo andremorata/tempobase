@@ -281,7 +281,7 @@ export interface CreateIntegrationTokenRequest {
   name: string;
   expiresInDays: number;
   /** "read" is always granted; pass "create" to also allow preparing entries. */
-  scopes: Array<"create" | "correct">;
+  scopes: Array<"create" | "correct" | "write">;
 }
 
 export type IntegrationOperationStatus = "pending" | "confirmed" | "cancelled" | "expired";
