@@ -43,17 +43,20 @@
 
 ### Integration tokens (local MCP)
 
-Personal tokens let the local TempoBase MCP (`extensions/tempobase-mcp`) call the API without Auth.js cookies. Scopes: `read` (always), `create` (opt-in, prepares new entries) and `correct` (opt-in, prepares changes to existing entries). The user confirms every write in the app.
+Personal tokens let the local TempoBase MCP (`extensions/tempobase-mcp`) call the API without Auth.js cookies. Scopes: `read` (always), `create` (opt-in, prepares new entries), `correct` (opt-in, prepares changes to existing entries) and `write` (opt-in, saves, corrects and deletes the owner's entries directly). The user confirms every `create` and `correct` write in the app; `write` skips that confirmation.
 
 | Method | Path | Auth | Purpose |
 | --- | --- | --- | --- |
 | GET | `/api/account/integration-tokens` | Session | List the caller's non-revoked tokens (no hash, no token) |
-| POST | `/api/account/integration-tokens` | Session | Issue a token: `{ name, expiresInDays, scopes? }` (1 to 90 days, default 30; `scopes` may add `create` and `correct`, refused with 403 for Viewer). `read` is always granted. Returns the plain token once. Audited. |
+| POST | `/api/account/integration-tokens` | Session | Issue a token: `{ name, expiresInDays, scopes? }` (1 to 90 days, default 30; `scopes` may add `create`, `correct` and `write`, refused with 403 for Viewer). `read` is always granted. Returns the plain token once. Audited. |
 | DELETE | `/api/account/integration-tokens/[id]` | Session | Revoke one of the caller's tokens. Audited. |
 | GET | `/api/integrations/v1/hours` | Bearer | Total and billable hours: `from`, `to` (YYYY-MM-DD, required), `projectId`, `taskId`, `description`, `roundUp` |
 | GET | `/api/integrations/v1/projects` | Bearer | Accessible projects and their accessible registered tasks: `q`, `limit` (default 50, max 100); returns `hasMore` |
 | GET | `/api/integrations/v1/time-entries` | Bearer | The caller's own entries, newest first (ties broken by id): `from`, `to`, `projectId`, `taskId`, `description`, `page`, `pageSize` (max 100); returns `hasMore` |
 | POST | `/api/integrations/v1/operations` | Bearer `create` or `correct` | Prepare a manual entry (`create`): `{ idempotencyKey, startTime, endTime, description?, projectId?, taskId?, isBillable }` (ISO UTC instants). Or prepare a correction (`correct`): `{ kind: "correct_entry", idempotencyKey, entryId, startTime?, endTime?, description?, projectId?, taskId?, isBillable? }` with only the fields to change (`null` clears description, project or task). Any other `kind` returns 400; no `kind` means a new entry. Writes no entry. Returns the operation (201, or 200 for a repeated key, re-opening a cancelled or expired one) with `confirmUrl` |
+| POST | `/api/integrations/v1/time-entries` | Bearer `write` | Save a manual entry now, no confirmation: same body and rules as a `create_entry` operation, `idempotencyKey` required. Returns `{ operationId, entry }` (201, or 200 with the saved entry for a repeated key). Audited |
+| PATCH | `/api/integrations/v1/time-entries/[id]` | Bearer `write` | Correct one of the caller's own entries now: the fields of a `correct_entry` operation, only those to change. Returns `{ entry, before, changedFields }`. Audited |
+| DELETE | `/api/integrations/v1/time-entries/[id]` | Bearer `write` | Soft-delete one of the caller's own entries now. Returns `{ entry }` with `deleted: true`. Audited |
 | GET | `/api/integrations/v1/operations/[id]` | Bearer, scope of the operation's kind | Status of the caller's own operation; `entryId` once confirmed, or the corrected entry |
 | GET | `/api/account/integration-operations/[id]` | Session | Preview of the caller's own operation |
 | POST | `/api/account/integration-operations/[id]/confirm` | Session | Create the entry or apply the correction. A correction needs `{ previewVersion }` from the view it confirms (400 without it). Audited |
@@ -92,6 +95,17 @@ The `correct` scope, separate from `create`, prepares a `correct_entry` operatio
 - If the entry changed after the preview, nothing is written and confirm returns 409 `{ code: "entry_changed", operation }`. The operation stays `pending` with `before` refreshed and a new 15-minute expiry, and the page shows the new before/after to confirm again. A deleted entry or one that became a running timer returns 409 without refreshing.
 - If a refresh leaves nothing to change (the entry already has the requested values), confirm returns 409 "The entry already has these values; nothing to correct" and writes nothing.
 - The audit row is `TimeEntry` / `update` with the confirming user as actor and `before`, `after`, `integrationTokenId`, `integrationTokenName` and `operationId` in `changesJson`, like an edit in the app.
+
+### Integration direct writes (`write` scope)
+
+The `write` scope is opt-in per token and lets the MCP save without the confirmation page, for example to log a whole week. It never widens what the token reaches.
+
+- Save applies the rules of a prepared `create_entry`; correct applies those of a `correct_entry` (`checkEntryPayload`, `checkCorrection` in `app/src/lib/integrations/operations.ts`). Viewer gets 403.
+- Entries are always the token owner's, also for Owner and Admin. Another user's or account's entry returns 404.
+- Save stores a `confirmed` `create_entry` operation with the entry in one transaction. The same token and `idempotencyKey` return the saved entry instead of a second one, also when it was deleted later (`deleted: true`; a new key saves it again). The key of a prepared operation returns 409.
+- Correct writes only while the entry still has the values it just read (`updateMany` with them in `where`); otherwise 409 and nothing is written. An entry that already has the values returns 200 with `changedFields: []`, so a retry is safe. `before` lets the agent undo the change with another PATCH.
+- Delete is a soft delete with the access rule of `DELETE /api/time-entries/[id]`. An entry already deleted returns 200 without a new audit row.
+- Audit rows use `TimeEntry` / `create`, `update` or `delete` with the token owner as actor and `integrationTokenId` and `integrationTokenName` in `changesJson` (plus `operationId` on save).
 
 ### Report round-up
 

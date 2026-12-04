@@ -3,7 +3,7 @@ import { execFile } from "node:child_process";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { z } from "zod";
-import { apiGet, apiPost, loadConfig } from "./client.ts";
+import { apiGet, apiPost, apiWrite, loadConfig } from "./client.ts";
 import {
   buildCorrectionChanges,
   buildEntryPayload,
@@ -18,7 +18,7 @@ import { formatLocal, PRESETS, resolvePeriod } from "./period.ts";
 
 const config = loadConfig();
 const openBrowser = process.env.TEMPOBASE_OPEN_BROWSER !== "0";
-const server = new McpServer({ name: "tempobase", version: "0.3.0" });
+const server = new McpServer({ name: "tempobase", version: "0.4.0" });
 
 const period = {
   preset: z.enum(PRESETS).optional().describe(`Relative period in ${config.timeZone}. Weeks start on Monday.`),
@@ -111,6 +111,39 @@ server.registerTool(
     }),
 );
 
+const entryInput = {
+  date: z.string().describe("Day of the start time, YYYY-MM-DD."),
+  startTime: z.string().describe(`Start time, HH:mm (24 h) in ${config.timeZone}.`),
+  endTime: z.string().describe(`End time, HH:mm (24 h) in ${config.timeZone}. Must be after startTime.`),
+  endDate: z.string().optional().describe("Day of the end time, YYYY-MM-DD, only when the entry crosses midnight. Defaults to date."),
+  description: z.string().max(1000).optional().describe("Free-text description of the work."),
+  projectId: z.string().uuid().optional().describe("Project id from search_projects."),
+  taskId: z.string().uuid().optional().describe("Registered task id from search_projects. Requires its projectId."),
+  billable: z.boolean().optional().describe("Billable status. Defaults to true, like new entries in the app."),
+};
+
+const correctionInput = {
+  entryId: z.string().uuid().describe("id of the entry, from list_my_time_entries."),
+  date: z
+    .string()
+    .optional()
+    .describe(
+      "Local day of the entry's start, YYYY-MM-DD (the date in startLocal). Required with startTime or endTime, and refused without them: date only anchors startTime/endTime; to move the entry to another day pass date with both startTime and endTime.",
+    ),
+  startTime: z.string().optional().describe(`New start time, HH:mm (24 h) in ${config.timeZone}.`),
+  endTime: z.string().optional().describe(`New end time, HH:mm (24 h) in ${config.timeZone}.`),
+  endDate: z.string().optional().describe("Local day of the end time, YYYY-MM-DD, only when the entry crosses midnight. Defaults to date."),
+  description: z.string().max(1000).nullable().optional().describe("New description. null clears it."),
+  projectId: z.string().uuid().nullable().optional().describe("New project id from search_projects. null removes the project."),
+  taskId: z
+    .string()
+    .uuid()
+    .nullable()
+    .optional()
+    .describe("New registered task id from search_projects; it must belong to the entry's project (pass projectId too when moving). null removes the task."),
+  billable: z.boolean().optional().describe("New billable status."),
+};
+
 interface OperationEntry {
   startTime: string;
   endTime: string;
@@ -161,14 +194,7 @@ server.registerTool(
       "Resolve project and task ids with search_projects; when more than one matches, show the options and ask. Description text is not a registered task. " +
       "billable defaults to true, and the preview shows it. Calling again with the same entry returns the same operation instead of a duplicate, and re-opens it when it was cancelled or expired.",
     inputSchema: {
-      date: z.string().describe("Day of the start time, YYYY-MM-DD."),
-      startTime: z.string().describe(`Start time, HH:mm (24 h) in ${config.timeZone}.`),
-      endTime: z.string().describe(`End time, HH:mm (24 h) in ${config.timeZone}. Must be after startTime.`),
-      endDate: z.string().optional().describe("Day of the end time, YYYY-MM-DD, only when the entry crosses midnight. Defaults to date."),
-      description: z.string().max(1000).optional().describe("Free-text description of the work."),
-      projectId: z.string().uuid().optional().describe("Project id from search_projects."),
-      taskId: z.string().uuid().optional().describe("Registered task id from search_projects. Requires its projectId."),
-      billable: z.boolean().optional().describe("Billable status. Defaults to true, like new entries in the app."),
+      ...entryInput,
       idempotencyKey: z
         .string()
         .min(1)
@@ -196,25 +222,7 @@ server.registerTool(
       "If the entry changes in TempoBase before the user confirms, the correction is not applied over it: TempoBase shows the new values and asks to confirm again. " +
       "Calling again with the same changes returns the same operation, and re-opens it when it was cancelled or expired, or when it was confirmed but the entry no longer has those values.",
     inputSchema: {
-      entryId: z.string().uuid().describe("id of the entry, from list_my_time_entries."),
-      date: z
-        .string()
-        .optional()
-        .describe(
-          "Local day of the entry's start, YYYY-MM-DD (the date in startLocal). Required with startTime or endTime, and refused without them: date only anchors startTime/endTime; to move the entry to another day pass date with both startTime and endTime.",
-        ),
-      startTime: z.string().optional().describe(`New start time, HH:mm (24 h) in ${config.timeZone}.`),
-      endTime: z.string().optional().describe(`New end time, HH:mm (24 h) in ${config.timeZone}.`),
-      endDate: z.string().optional().describe("Local day of the end time, YYYY-MM-DD, only when the entry crosses midnight. Defaults to date."),
-      description: z.string().max(1000).nullable().optional().describe("New description. null clears it."),
-      projectId: z.string().uuid().nullable().optional().describe("New project id from search_projects. null removes the project."),
-      taskId: z
-        .string()
-        .uuid()
-        .nullable()
-        .optional()
-        .describe("New registered task id from search_projects; it must belong to the entry's project (pass projectId too when moving). null removes the task."),
-      billable: z.boolean().optional().describe("New billable status."),
+      ...correctionInput,
       idempotencyKey: z
         .string()
         .min(1)
@@ -232,6 +240,112 @@ server.registerTool(
         entryId: args.entryId,
         ...changes,
       });
+    }),
+);
+
+interface SavedEntry {
+  id: string;
+  startTime: string;
+  endTime: string | null;
+  deleted: boolean;
+}
+
+const savedWithLocal = <T extends { startTime: string; endTime: string | null }>(entry: T) => ({
+  ...entry,
+  startLocal: formatLocal(entry.startTime, config.timeZone),
+  endLocal: formatLocal(entry.endTime, config.timeZone),
+});
+
+const DIRECT_WRITE =
+  "Saves at once in TempoBase, with no confirmation page; needs a token with the write scope (Allow saving without confirmation). ";
+
+server.registerTool(
+  "save_time_entry",
+  {
+    title: "Save a time entry",
+    description:
+      "Save a new manual time entry directly. " +
+      DIRECT_WRITE +
+      "Use it when the user asks to log entries directly, for example a whole week; use prepare_time_entry when they want to review each one in TempoBase first. " +
+      `Times are wall-clock HH:mm in ${config.timeZone}. Ask the user for the date, start time and end time when any is missing; never derive the start from a duration or invent times. ` +
+      "Resolve project and task ids with search_projects; when more than one matches, show the options and ask. Description text is not a registered task. billable defaults to true. " +
+      "Show the user what was saved (date, times, project, hours, description). To change it, call update_time_entry with entry.id; to undo it, call delete_time_entry. " +
+      "Calling again with the same entry returns the saved one instead of a duplicate.",
+    inputSchema: {
+      ...entryInput,
+      idempotencyKey: z
+        .string()
+        .min(1)
+        .max(100)
+        .optional()
+        .describe("Omit normally: it is derived from the entry. Pass a new value only to save the same entry twice on purpose, or to save again an entry that was deleted."),
+    },
+  },
+  (args) =>
+    run(async () => {
+      const payload = buildEntryPayload(args, config.timeZone);
+      const result = (await apiWrite(config, "POST", "time-entries", {
+        idempotencyKey: args.idempotencyKey ?? idempotencyKeyFor(payload, "mcp-save"),
+        ...payload,
+      })) as { operationId: string; entry: SavedEntry };
+      return {
+        timeZone: config.timeZone,
+        entry: savedWithLocal(result.entry),
+        nextStep: result.entry.deleted
+          ? "This entry was saved before and later deleted. To save it again, call save_time_entry with a new idempotencyKey."
+          : "Saved. To change it, call update_time_entry with entry.id; to undo it, call delete_time_entry with entry.id.",
+      };
+    }),
+);
+
+server.registerTool(
+  "update_time_entry",
+  {
+    title: "Update a time entry",
+    description:
+      "Change one of your own existing time entries directly. " +
+      DIRECT_WRITE +
+      "First find the entry with list_my_time_entries, or use the id returned by save_time_entry; when more than one entry matches what the user said, show the candidates and ask. Never pick one yourself. " +
+      "Pass only the fields the user asked to change; every other field stays as it is. Never invent values. " +
+      `Times are wall-clock HH:mm in ${config.timeZone}. Running timers and other users' entries are refused. ` +
+      "The result has before (the values replaced) and entry (the values now). To undo the change, call this tool again with the before values.",
+    inputSchema: correctionInput,
+  },
+  (args) =>
+    run(async () => {
+      const changes = buildCorrectionChanges(args, config.timeZone);
+      const result = (await apiWrite(config, "PATCH", `time-entries/${args.entryId}`, changes)) as {
+        entry: SavedEntry;
+        before: { startTime: string; endTime: string };
+        changedFields: string[];
+      };
+      return {
+        timeZone: config.timeZone,
+        changedFields: result.changedFields,
+        before: savedWithLocal(result.before),
+        entry: savedWithLocal(result.entry),
+        nextStep:
+          result.changedFields.length === 0
+            ? "The entry already had these values; nothing changed."
+            : "Saved. To undo, call update_time_entry with the before values.",
+      };
+    }),
+);
+
+server.registerTool(
+  "delete_time_entry",
+  {
+    title: "Delete a time entry",
+    description:
+      "Delete one of your own time entries directly, for example to undo a save_time_entry. " +
+      DIRECT_WRITE +
+      "Confirm the entry with the user first when it was not just saved in this conversation; when more than one entry matches, show the candidates and ask. Other users' entries are refused.",
+    inputSchema: { entryId: z.string().uuid().describe("id of the entry, from save_time_entry or list_my_time_entries.") },
+  },
+  (args) =>
+    run(async () => {
+      const result = (await apiWrite(config, "DELETE", `time-entries/${args.entryId}`)) as { entry: SavedEntry };
+      return { timeZone: config.timeZone, entry: savedWithLocal(result.entry), nextStep: "Deleted. To restore it, call save_time_entry with the same values and a new idempotencyKey." };
     }),
 );
 

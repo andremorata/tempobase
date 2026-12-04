@@ -99,8 +99,22 @@ export async function apiGet(
  * POST with one retry after a connection failure or timeout. Callers send an idempotency key,
  * so the retry cannot write twice. Answers from the server are never retried.
  */
-export async function apiPost(config: Config, path: string, body: object, deps: Deps = defaultDeps): Promise<unknown> {
-  const init = { method: "POST", body: JSON.stringify(body) };
+export function apiPost(config: Config, path: string, body: object, deps: Deps = defaultDeps): Promise<unknown> {
+  return apiWrite(config, "POST", path, body, deps);
+}
+
+/**
+ * A write with one retry after a connection failure or timeout. Only for requests the server
+ * makes safe to repeat: POST with an idempotency key, PATCH and DELETE of an entry.
+ */
+export async function apiWrite(
+  config: Config,
+  method: "POST" | "PATCH" | "DELETE",
+  path: string,
+  body?: object,
+  deps: Deps = defaultDeps,
+): Promise<unknown> {
+  const init = { method, body: body === undefined ? undefined : JSON.stringify(body) };
   try {
     return await send(config, apiUrl(config, path), init, deps);
   } catch (error) {

@@ -1,6 +1,6 @@
 # TempoBase MCP
 
-Local `stdio` MCP server that reads your own TempoBase hours and time entries, prepares new entries and prepares corrections. It runs on your Mac, reads a personal token from the macOS Keychain, and calls the TempoBase API over HTTPS. It never reads browser cookies. It cannot save or change an entry on its own: you confirm each one in TempoBase.
+Local `stdio` MCP server that reads your own TempoBase hours and time entries, prepares new entries and prepares corrections. It runs on your Mac, reads a personal token from the macOS Keychain, and calls the TempoBase API over HTTPS. It never reads browser cookies. With the `create` and `correct` scopes it only prepares writes that you confirm in TempoBase. With the opt-in `write` scope it saves, corrects and deletes your own entries directly.
 
 ## Tools
 
@@ -11,6 +11,9 @@ Local `stdio` MCP server that reads your own TempoBase hours and time entries, p
 | `list_my_time_entries` | Your own entries, newest first and paginated: id, date, start/end in UTC (`startTime`, `endTime`) and in your timezone (`startLocal`, `endLocal`, `YYYY-MM-DD HH:mm`), description, project, task, billable, running. |
 | `prepare_time_entry` | Needs the `create` scope. Prepares a manual entry from `date`, `startTime`, `endTime` (`HH:mm` in your timezone), optional `endDate` (entries that cross midnight), `description`, `projectId`, `taskId` (needs its `projectId`) and `billable` (default `true`, like the app). Saves nothing. Returns the operation id, `status`, the preview and `confirmUrl`, and opens that URL in your browser. |
 | `prepare_time_entry_correction` | Needs the `correct` scope. Prepares a change to one of your entries: `entryId` (from `list_my_time_entries`) and only the fields to change: `startTime`/`endTime` (`HH:mm`, with `date`, the entry's local start day, and `endDate` when it crosses midnight), `description`, `projectId`, `taskId` and `billable`. `null` clears description, project or task. Changes nothing. Returns `before` (the entry now), `entry` (after the change), `changedFields` and `confirmUrl`, and opens that URL. |
+| `save_time_entry` | Needs the `write` scope. Same input as `prepare_time_entry`, but saves the entry at once, with no confirmation page. Returns the saved `entry` (id, date, times in UTC and local, hours, description, project, task, billable). |
+| `update_time_entry` | Needs the `write` scope. Same input as `prepare_time_entry_correction`, but applies the change at once. Returns `before` (the values replaced), `entry` (now) and `changedFields`. |
+| `delete_time_entry` | Needs the `write` scope. Deletes one of your entries by `entryId`, for example to undo a `save_time_entry`. Returns the deleted `entry`. |
 | `get_operation_status` | Needs the scope of the operation (`create` or `correct`). Status of a prepared entry or correction: `pending`, `confirmed` (with `entryId`), `cancelled` or `expired`. |
 
 Periods take a `preset` (`today`, `yesterday`, `this_week`, `last_week`, `this_month`, `last_month`; weeks start on Monday) or `from`/`to` dates (`YYYY-MM-DD`). Presets resolve in `TEMPOBASE_TIMEZONE`, or the Mac's timezone when unset.
@@ -44,9 +47,20 @@ Running timers, other users' entries, deletion and bulk changes are out of scope
 
 Set `TEMPOBASE_OPEN_BROWSER=0` to return the link without opening it.
 
+## Saving without confirmation
+
+For many entries at once, such as a whole week, use a token with **Allow saving without confirmation** (`write` scope).
+
+1. Ask, for example, "Log my week: Monday 9:00 to 12:00 on DVI2026, 'Sprint planning'; Tuesday ...". The agent resolves projects and tasks and asks when something is missing or ambiguous, as for `prepare_time_entry`.
+2. `save_time_entry` saves each entry right away and returns what it saved: id, date, times, project, hours and description.
+3. To fix one, ask "change the end of Tuesday's entry to 18:00". `update_time_entry` applies it and returns the old values. To undo, ask the agent to put the old values back.
+4. To undo a save, ask "delete the entry you just saved". `delete_time_entry` deletes it. Deleted entries stay in the database (soft delete).
+
+The same rules as the app apply: your own entries only (also for Owner and Admin), projects and tasks in your access, active project, end after start, at most 24 hours. A retry after a connection failure does not save twice. Every write is in the audit log with the token's name.
+
 ## 1. Issue a token
 
-In TempoBase, open **Settings > Integrations**, name the token (for example `Raycast`) and pick an expiration (at most 90 days). Turn on **Allow creating entries** to let the MCP prepare new entries, and **Allow correcting entries** to let it prepare changes to existing ones; leave both off for a read-only token. Select **Create token** and copy it: it is shown once. The token list shows each token's scopes.
+In TempoBase, open **Settings > Integrations**, name the token (for example `Raycast`) and pick an expiration (at most 90 days). Turn on **Allow creating entries** to let the MCP prepare new entries, **Allow correcting entries** to let it prepare changes to existing ones, and **Allow saving without confirmation** to let it save, correct and delete your entries directly. Leave all off for a read-only token. Select **Create token** and copy it: it is shown once. The token list shows each token's scopes.
 
 Changing your password revokes all your tokens. Revoke a single token from the same screen.
 
@@ -113,6 +127,7 @@ The Reports page shows a Member only their own entries, so the numbers match dir
 - `401`: the token is invalid, expired or revoked. Create a new one and replace the Keychain item.
 - `403` on `prepare_time_entry`: the token has no `create` scope (create a new one with **Allow creating entries**), or your role cannot log time.
 - `403` on `prepare_time_entry_correction`: the token has no `correct` scope (create a new one with **Allow correcting entries**).
+- `403` on `save_time_entry`, `update_time_entry` or `delete_time_entry`: the token has no `write` scope (create a new one with **Allow saving without confirmation**).
 - `400` on a correction: nothing would change, the times are invalid, or the task does not belong to the entry's project (pass `taskId`, or `null`).
 - `404`: the project or task does not exist or is outside your access.
-- `409`: the project is not active, the entry is a running timer, or the `idempotencyKey` was used for a different entry.
+- `409`: the project is not active, the entry is a running timer, the entry changed while `update_time_entry` was saving, or the `idempotencyKey` was used for a different entry.

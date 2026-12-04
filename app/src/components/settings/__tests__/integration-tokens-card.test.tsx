@@ -53,7 +53,7 @@ describe("IntegrationTokensCard", () => {
     render(<IntegrationTokensCard />);
     const scopeSwitch = screen.getByRole("switch", { name: /allow creating entries/i });
     expect(scopeSwitch).not.toBeChecked();
-    expect(screen.getByText(/write access\. the token can propose changes/i)).toBeInTheDocument();
+    expect(screen.getByText(/write access\. create and correct only propose changes/i)).toBeInTheDocument();
 
     await user.click(scopeSwitch);
     await user.click(screen.getByRole("button", { name: /create token/i }));
@@ -72,6 +72,17 @@ describe("IntegrationTokensCard", () => {
     await user.click(screen.getByRole("button", { name: /create token/i }));
 
     expect(hooks.create).toHaveBeenCalledWith({ name: "Raycast", expiresInDays: 30, scopes: ["correct"] });
+  });
+
+  it("adds the write scope on its own switch, for saving without confirmation", async () => {
+    const user = userEvent.setup();
+    hooks.create.mockResolvedValue({ ...token({ scopes: ["read", "write"] }), token: TOKEN });
+
+    render(<IntegrationTokensCard />);
+    await user.click(screen.getByRole("switch", { name: /allow saving without confirmation/i }));
+    await user.click(screen.getByRole("button", { name: /create token/i }));
+
+    expect(hooks.create).toHaveBeenCalledWith({ name: "Raycast", expiresInDays: 30, scopes: ["write"] });
   });
 
   it("hides the write scopes from viewers", () => {

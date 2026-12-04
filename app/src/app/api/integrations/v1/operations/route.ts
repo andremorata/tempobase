@@ -48,7 +48,7 @@ import {
   type OperationKind,
 } from "@/lib/integrations/operations";
 import type { EntryRuleViolation } from "@/lib/time-entries/manual-entry";
-import { integrationErrorResponse } from "../shared";
+import { integrationErrorResponse, validationError } from "../shared";
 
 /** One kind's rules: whether a stored payload is the same request, and the payload to store now. */
 interface Prepared {
@@ -145,11 +145,6 @@ async function existingOperation(caller: IntegrationCaller, prepared: Prepared, 
 
 async function withConfirmUrl(op: Parameters<typeof toOperationView>[0], request: NextRequest) {
   return { ...(await toOperationView(op)), confirmUrl: new URL(confirmPath(op.id), request.url).toString() };
-}
-
-function validationError(error: z.ZodError) {
-  const fields = error.issues.map((issue) => `${issue.path.join(".") || "body"}: ${issue.message}`);
-  return NextResponse.json({ error: `Validation failed (${fields.join("; ")})`, details: error.issues }, { status: 400 });
 }
 
 export async function POST(request: NextRequest) {

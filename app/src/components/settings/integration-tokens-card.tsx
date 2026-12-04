@@ -57,6 +57,12 @@ const WRITE_SCOPES = [
     label: "Allow correcting entries",
     description: "The MCP can prepare changes to your existing entries. Nothing changes until you confirm each one in TempoBase.",
   },
+  {
+    scope: "write",
+    label: "Allow saving without confirmation",
+    description:
+      "The MCP saves, corrects and deletes your own entries right away, with no confirmation here. Every change is in the audit log.",
+  },
 ] as const;
 type WriteScope = (typeof WRITE_SCOPES)[number]["scope"];
 
@@ -114,7 +120,8 @@ export function IntegrationTokensCard() {
         </div>
         <CardDescription>
           Personal tokens let the local TempoBase MCP (for example in Raycast) read your own hours and entries, and
-          optionally prepare new entries or corrections that you confirm here. Changing your password revokes them.
+          optionally prepare new entries or corrections that you confirm here, or save them directly. Changing your
+          password revokes them.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-5">
@@ -168,7 +175,7 @@ export function IntegrationTokensCard() {
               ))}
               <p className="flex items-start gap-1.5 text-xs text-amber-700 dark:text-amber-300">
                 <TriangleAlert className="mt-px h-3.5 w-3.5 shrink-0" />
-                Write access. The token can propose changes; you still confirm each one.
+                Write access. Create and correct only propose changes you confirm; saving without confirmation writes at once.
               </p>
             </div>
           )}
