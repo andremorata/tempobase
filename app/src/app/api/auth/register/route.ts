@@ -25,7 +25,7 @@ function slugify(text: string): string {
     .trim()
     .replace(/[^\w\s-]/g, "")
     .replace(/[\s_-]+/g, "-")
-    .replace(/^-+|-+$/g, "");
+    .replace(/^-|-$/g, ""); // runs already collapsed to one "-", so this matches the old /^-+|-+$/ in linear time
 }
 
 export async function POST(request: NextRequest) {
