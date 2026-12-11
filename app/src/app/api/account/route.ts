@@ -70,7 +70,7 @@ export async function PUT(request: NextRequest) {
     const slug = validated.name
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-+|-+$/g, "");
+      .replace(/^-|-$/g, ""); // runs already collapsed to one "-", so this matches the old /^-+|-+$/ in linear time
 
     const account = await prisma.account.update({
       where: { id: accountId },
