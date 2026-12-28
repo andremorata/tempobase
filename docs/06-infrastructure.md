@@ -13,7 +13,7 @@
 ## 2. Local Development Baseline
 
 - Next.js app from `app/`
-- PostgreSQL from root `docker-compose.yml`
+- PostgreSQL from root `docker-compose.yml`, reachable only from the host at `127.0.0.1:5434`
 - Prisma schema bootstrapped at container/app startup where configured
 
 ## 3. Infrastructure Components
