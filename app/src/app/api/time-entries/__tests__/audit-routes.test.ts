@@ -355,6 +355,16 @@ describe("time-entry audit routes", () => {
     );
   });
 
+  it("takes at most 1,000 ids in a bulk delete", async () => {
+    const send = (count: number) =>
+      bulkDelete({ json: async () => ({ ids: Array(count).fill("11111111-1111-4111-8111-111111111111") }) } as NextRequest);
+    prismaMock.prisma.timeEntry.updateManyAndReturn.mockResolvedValue([]);
+
+    expect((await send(1000)).status).toBe(204);
+    expect((await send(1001)).status).toBe(400);
+    expect(prismaMock.prisma.timeEntry.updateManyAndReturn).toHaveBeenCalledTimes(1);
+  });
+
   it("records a bulk delete with every deleted entry in one row", async () => {
     const ids = ["11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"];
     const request = { json: async () => ({ ids }) } as NextRequest;

@@ -14,7 +14,7 @@ import { createAuditLog } from "@/lib/audit/logger";
 import { toTimeEntryAuditSnapshot } from "../audit";
 
 const BulkDeleteSchema = z.object({
-  ids: z.array(z.string().uuid()).min(1),
+  ids: z.array(z.string().uuid()).min(1).max(1000),
 });
 
 export async function POST(request: NextRequest) {
