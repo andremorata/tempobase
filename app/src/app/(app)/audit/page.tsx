@@ -24,6 +24,8 @@ import { useAccount, useCurrentUserProfile } from "@/lib/api/hooks/account";
 import { useAuditLogs } from "@/lib/api/hooks/audit";
 
 const ACTION_OPTIONS = ["All", "Created", "Updated", "Deleted"] as const;
+// The values audit rows store
+const ACTION_VALUES = { All: undefined, Created: "create", Updated: "update", Deleted: "delete" } as const;
 const ENTITY_OPTIONS = [
   "All",
   "Account",
@@ -83,7 +85,7 @@ export default function AuditPage() {
   const query = useMemo(
     () => ({
       search: search.trim() || undefined,
-      action: action === "All" ? undefined : action,
+      action: ACTION_VALUES[action],
       entityType: entityType === "All" ? undefined : entityType,
       from: from ? `${from}T00:00:00Z` : undefined,
       to: to ? `${to}T23:59:59Z` : undefined,
@@ -219,7 +221,7 @@ export default function AuditPage() {
             return (
               <div key={item.id} className="rounded-lg border border-border/70 bg-card/40 p-4">
                 <div className="flex flex-wrap items-center gap-2">
-                  <Badge variant={item.action === "Deleted" ? "destructive" : item.action === "Created" ? "default" : "secondary"}>
+                  <Badge variant={item.action === "delete" ? "destructive" : item.action === "create" ? "default" : "secondary"}>
                     {item.action}
                   </Badge>
                   <Badge variant="outline">{item.entityType}</Badge>
