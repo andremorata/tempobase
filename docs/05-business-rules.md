@@ -129,6 +129,8 @@
 - Audit records are immutable.
 - Audit visibility is restricted to the roles allowed by the product.
 - Audit records must remain tenant-isolated.
+- A bulk delete writes one record with every deleted entry. A time entry purge writes one record with the period and the count.
+- A member role change records the previous and the new role.
 
 ## 5. Permissions Matrix
 

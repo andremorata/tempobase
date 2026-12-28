@@ -9,6 +9,7 @@ import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "@/lib/db/prisma";
 import { getCurrentTenantId, requireOwnerOrAdmin, authErrorResponse } from "@/lib/auth/helpers";
+import { createAuditLog } from "@/lib/audit/logger";
 
 const PurgeTimeEntriesSchema = z.object({
   from: z.string().optional(),
@@ -17,7 +18,7 @@ const PurgeTimeEntriesSchema = z.object({
 
 export async function POST(request: NextRequest) {
   try {
-    await requireOwnerOrAdmin();
+    const { user } = await requireOwnerOrAdmin();
     const accountId = await getCurrentTenantId();
 
     const body = await request.json();
@@ -47,6 +48,21 @@ export async function POST(request: NextRequest) {
         updatedAt: new Date(),
       },
     });
+
+    if (result.count > 0) {
+      await createAuditLog({
+        accountId,
+        actorUserId: user.id,
+        actorEmail: user.email ?? "",
+        actorName: user.name ?? "",
+        actorRole: user.role,
+        action: "delete",
+        entityType: "TimeEntry",
+        entityId: "", // One row for the whole purge
+        summary: `Purged ${result.count} time entries`,
+        changesJson: { count: result.count, from: validated.from || null, to: validated.to || null },
+      });
+    }
 
     return NextResponse.json({
       purgedCount: result.count,

@@ -10,6 +10,8 @@ import { z } from "zod";
 import { prisma } from "@/lib/db/prisma";
 import { requireTracker, getCurrentTenantId, getCurrentUser, authErrorResponse } from "@/lib/auth/helpers";
 import { getMemberAccess, MANAGER_ROLES } from "@/lib/auth/access";
+import { createAuditLog } from "@/lib/audit/logger";
+import { toTimeEntryAuditSnapshot } from "../audit";
 
 const BulkDeleteSchema = z.object({
   ids: z.array(z.string().uuid()).min(1),
@@ -36,13 +38,30 @@ export async function POST(request: NextRequest) {
     };
 
     // Soft delete all entries
-    await prisma.timeEntry.updateMany({
+    const deleted = await prisma.timeEntry.updateManyAndReturn({
       where,
       data: {
         isDeleted: true,
         updatedAt: new Date(),
       },
     });
+
+    if (deleted.length > 0) {
+      await createAuditLog({
+        accountId,
+        actorUserId: currentUser.id,
+        actorEmail: currentUser.email ?? "",
+        actorName: currentUser.name ?? "",
+        actorRole: currentUser.role ?? "User",
+        action: "delete",
+        entityType: "TimeEntry",
+        entityId: "", // One row per batch; the entry ids are in changesJson
+        summary: `Deleted ${deleted.length} time entries in bulk`,
+        changesJson: {
+          entries: deleted.map((entry) => ({ id: entry.id, userId: entry.userId, ...toTimeEntryAuditSnapshot(entry) })),
+        },
+      });
+    }
 
     // Return 204 No Content for successful delete operations
     return new NextResponse(null, { status: 204 });
