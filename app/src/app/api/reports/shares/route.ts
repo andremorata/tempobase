@@ -10,8 +10,8 @@ import { z } from "zod";
 import { randomBytes } from "crypto";
 import { prisma } from "@/lib/db/prisma";
 import type { ReportGroupByInput } from "@/lib/api/types";
-import { requireAuth, requireTracker, getCurrentTenantId, getCurrentUser, getCurrentUserId, authErrorResponse } from "@/lib/auth/helpers";
-import { MANAGER_ROLES } from "@/lib/auth/access";
+import { requireAuth, requireTracker, getCurrentTenantId, getCurrentUser, authErrorResponse } from "@/lib/auth/helpers";
+import { MANAGER_ROLES, getMemberAccess } from "@/lib/auth/access";
 import { toPersistedReportGroupBy } from "@/lib/reports/group-by";
 import type { ChartGranularity } from "@/lib/reports/granularity";
 
@@ -132,10 +132,10 @@ export async function POST(request: NextRequest) {
   try {
     await requireTracker();
     const accountId = await getCurrentTenantId();
-    const userId = await getCurrentUserId();
+    const currentUser = await getCurrentUser();
 
     const userPerms = await prisma.user.findUnique({
-      where: { id: userId },
+      where: { id: currentUser.id },
       select: { canViewAmounts: true },
     });
     const canViewAmounts = userPerms?.canViewAmounts ?? true;
@@ -178,8 +178,27 @@ export async function POST(request: NextRequest) {
     const existing = await prisma.sharedReport.findFirst({
       where: { accountId, name: validated.name },
       orderBy: { createdAt: "desc" },
-      select: { id: true },
+      select: { id: true, createdByUserId: true },
     });
+
+    // Only the creator, or a manager with access to every project and task, can replace a report.
+    if (existing && existing.createdByUserId !== currentUser.id) {
+      const access = await getMemberAccess(currentUser.id, accountId, currentUser.role);
+
+      if (
+        !MANAGER_ROLES.includes(currentUser.role) ||
+        access.projectIds !== null ||
+        access.taskIds !== null
+      ) {
+        return NextResponse.json(
+          {
+            error: "A shared report with this name belongs to someone else. Choose another name.",
+            code: "NAME_TAKEN",
+          },
+          { status: 403 }
+        );
+      }
+    }
 
     if (existing && !validated.overwrite) {
       return NextResponse.json(
@@ -225,7 +244,7 @@ export async function POST(request: NextRequest) {
       report = await prisma.sharedReport.create({
         data: {
           accountId,
-          createdByUserId: userId,
+          createdByUserId: currentUser.id,
           name: validated.name,
           token,
           reportType: validated.reportType,
