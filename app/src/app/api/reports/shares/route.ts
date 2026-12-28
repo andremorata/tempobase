@@ -11,7 +11,7 @@ import { randomBytes } from "crypto";
 import { prisma } from "@/lib/db/prisma";
 import type { ReportGroupByInput } from "@/lib/api/types";
 import { requireAuth, requireTracker, getCurrentTenantId, getCurrentUser, authErrorResponse } from "@/lib/auth/helpers";
-import { MANAGER_ROLES, canModifySharedReport, getMemberAccess } from "@/lib/auth/access";
+import { MANAGER_ROLES, canModifyReport, getMemberAccess } from "@/lib/auth/access";
 import { toPersistedReportGroupBy } from "@/lib/reports/group-by";
 import type { ChartGranularity } from "@/lib/reports/granularity";
 
@@ -184,7 +184,7 @@ export async function POST(request: NextRequest) {
     if (existing) {
       const access = await getMemberAccess(currentUser.id, accountId, currentUser.role);
 
-      if (!canModifySharedReport(currentUser, access, existing.createdByUserId)) {
+      if (!canModifyReport(currentUser, access, existing.createdByUserId)) {
         return NextResponse.json(
           {
             error: "A shared report with this name belongs to someone else. Choose another name.",

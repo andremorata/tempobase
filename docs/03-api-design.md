@@ -39,7 +39,7 @@
 - Members only read and write their own time entries; `applyAccessFilter` in `app/src/lib/auth/access.ts` scopes lists and reports. Managers and above write other users' entries.
 - Ids received in a body (project, task, tag, client) are checked against the caller's account with `refsBelongToAccount`.
 - Public shared reports apply the creator's current scope and amounts permission at view time.
-- `POST /api/reports/shares` with `overwrite: true` replaces a report of the same name only for its creator or for a manager with no project or task restrictions. Anyone else gets 403 `NAME_TAKEN` and must choose another name. `DELETE /api/reports/shares/[id]` follows the same rule and answers 404.
+- `POST /api/reports/shares` with `overwrite: true` replaces a report of the same name only for its creator or for a manager with no project or task restrictions. Anyone else gets 403 `NAME_TAKEN` and must choose another name. `DELETE /api/reports/shares/[id]` and `PUT`/`DELETE /api/reports/saved/[id]` follow the same rule and answer 404.
 - Time entry writes respect the caller's project and task restrictions, also for the caller's own entries, on the single, bulk and integration routes. An entry outside them answers 404; `POST /api/time-entries/bulk-delete` skips it. The bulk routes use the scope of the entry list. `POST /api/time-entries/stop` always stops the caller's own timer.
 - Project and task writes respect the manager's project and task restrictions. A project or task outside them answers 404.
 - Auth failures return 401/403 through `authErrorResponse`, not 500.
