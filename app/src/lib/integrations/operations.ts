@@ -156,7 +156,7 @@ export async function checkCorrection(
   before: EntryPayload,
   changes: EntryChanges,
 ): Promise<EntryRuleViolation | null> {
-  if (!isProjectAccessible(access, before.projectId)) return { status: 404, error: "Time entry not found" };
+  if (!isProjectAccessible(access, before.projectId) || !isTaskAccessible(access, before.taskId)) return { status: 404, error: "Time entry not found" };
   if (changes.projectId !== undefined && !isProjectAccessible(access, changes.projectId)) {
     return { status: 404, error: "Project not found" };
   }
