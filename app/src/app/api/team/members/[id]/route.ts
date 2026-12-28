@@ -99,6 +99,24 @@ export async function PUT(
       });
     }
 
+    if (updatedMember.canViewAmounts !== member.canViewAmounts) {
+      await createAuditLog({
+        accountId,
+        actorUserId: session.user.id,
+        actorEmail: session.user.email ?? "",
+        actorName: session.user.name ?? "",
+        actorRole: session.user.role,
+        action: "update",
+        entityType: "User",
+        entityId: member.id,
+        summary: `${updatedMember.canViewAmounts ? "Allowed" : "Stopped"} ${member.email} ${updatedMember.canViewAmounts ? "to view" : "from viewing"} amounts`,
+        changesJson: {
+          before: { canViewAmounts: member.canViewAmounts },
+          after: { canViewAmounts: updatedMember.canViewAmounts },
+        },
+      });
+    }
+
     return NextResponse.json(updatedMember);
   } catch (error) {
     const authResponse = authErrorResponse(error);
@@ -167,6 +185,19 @@ export async function DELETE(
         isActive: false,
         updatedAt: new Date(),
       },
+    });
+
+    await createAuditLog({
+      accountId,
+      actorUserId: session.user.id,
+      actorEmail: session.user.email ?? "",
+      actorName: session.user.name ?? "",
+      actorRole: session.user.role,
+      action: "delete",
+      entityType: "User",
+      entityId: member.id,
+      summary: `Removed ${member.email} from the workspace`,
+      changesJson: { role: member.role },
     });
 
     return NextResponse.json({ success: true });

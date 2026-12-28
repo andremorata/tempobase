@@ -8,7 +8,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/db/prisma";
-import { getCurrentTenantId, getCurrentUserId, requireOwner, authErrorResponse } from "@/lib/auth/helpers";
+import { getCurrentTenantId, requireOwner, authErrorResponse } from "@/lib/auth/helpers";
+import { createAuditLog } from "@/lib/audit/logger";
 
 const DeleteWorkspaceSchema = z.object({
   confirmationText: z.string().min(1),
@@ -17,9 +18,9 @@ const DeleteWorkspaceSchema = z.object({
 
 export async function POST(request: NextRequest) {
   try {
-    await requireOwner();
+    const { user: actor } = await requireOwner();
     const accountId = await getCurrentTenantId();
-    const userId = await getCurrentUserId();
+    const userId = actor.id;
 
     const body = await request.json();
     const validated = DeleteWorkspaceSchema.parse(body);
@@ -123,6 +124,19 @@ export async function POST(request: NextRequest) {
         where: { id: accountId },
         data: { isDeleted: true, updatedAt: new Date() },
       });
+    });
+
+    // Soft-deleted accounts keep their audit rows
+    await createAuditLog({
+      accountId,
+      actorUserId: userId,
+      actorEmail: actor.email ?? "",
+      actorName: actor.name ?? "",
+      actorRole: actor.role,
+      action: "delete",
+      entityType: "Account",
+      entityId: accountId,
+      summary: "Deleted the workspace",
     });
 
     return NextResponse.json({ success: true });
