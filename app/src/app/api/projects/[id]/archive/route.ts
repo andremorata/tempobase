@@ -6,7 +6,8 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db/prisma";
-import { requireManager, getCurrentTenantId, authErrorResponse } from "@/lib/auth/helpers";
+import { requireManager, getCurrentTenantId, getCurrentUser, authErrorResponse } from "@/lib/auth/helpers";
+import { getMemberAccess, isProjectAccessible } from "@/lib/auth/access";
 
 export async function POST(
   request: NextRequest,
@@ -15,6 +16,7 @@ export async function POST(
   try {
     await requireManager();
     const accountId = await getCurrentTenantId();
+    const currentUser = await getCurrentUser();
     const { id } = await params;
 
     // Check if project exists
@@ -26,7 +28,9 @@ export async function POST(
       },
     });
 
-    if (!existingProject) {
+    const access = await getMemberAccess(currentUser.id, accountId, currentUser.role);
+
+    if (!existingProject || !isProjectAccessible(access, existingProject.id)) {
       return NextResponse.json(
         { error: "Project not found" },
         { status: 404 }

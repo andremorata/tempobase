@@ -11,7 +11,7 @@ import { prisma } from "@/lib/db/prisma";
 import { toNumber } from "@/lib/db/decimal";
 import { Prisma } from "@prisma/client";
 import { requireManager, requireAuth, getCurrentTenantId, getCurrentUser, authErrorResponse } from "@/lib/auth/helpers";
-import { canSeeRates } from "@/lib/auth/access";
+import { canSeeRates, getMemberAccess, isProjectAccessible } from "@/lib/auth/access";
 
 // ─── List Tasks ───────────────────────────────────────────────────────────
 
@@ -113,6 +113,7 @@ export async function POST(
   try {
     await requireManager();
     const accountId = await getCurrentTenantId();
+    const currentUser = await getCurrentUser();
     const { id: projectId } = await params;
 
     // Verify project exists and belongs to this account
@@ -124,7 +125,9 @@ export async function POST(
       },
     });
 
-    if (!project) {
+    const access = await getMemberAccess(currentUser.id, accountId, currentUser.role);
+
+    if (!project || !isProjectAccessible(access, project.id)) {
       return NextResponse.json(
         { error: "Project not found" },
         { status: 404 }

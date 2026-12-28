@@ -92,6 +92,7 @@ export async function PUT(
   try {
     await requireManager();
     const accountId = await getCurrentTenantId();
+    const currentUser = await getCurrentUser();
     const { id: projectId, taskId } = await params;
 
     // Verify project exists and belongs to this account
@@ -103,7 +104,9 @@ export async function PUT(
       },
     });
 
-    if (!project) {
+    const access = await getMemberAccess(currentUser.id, accountId, currentUser.role);
+
+    if (!project || !isProjectAccessible(access, project.id)) {
       return NextResponse.json(
         { error: "Project not found" },
         { status: 404 }
@@ -122,7 +125,7 @@ export async function PUT(
       },
     });
 
-    if (!existingTask) {
+    if (!existingTask || !isTaskAccessible(access, existingTask.id)) {
       return NextResponse.json(
         { error: "Task not found" },
         { status: 404 }
@@ -182,6 +185,7 @@ export async function DELETE(
   try {
     await requireManager();
     const accountId = await getCurrentTenantId();
+    const currentUser = await getCurrentUser();
     const { id: projectId, taskId } = await params;
 
     // Verify project exists and belongs to this account
@@ -193,7 +197,9 @@ export async function DELETE(
       },
     });
 
-    if (!project) {
+    const access = await getMemberAccess(currentUser.id, accountId, currentUser.role);
+
+    if (!project || !isProjectAccessible(access, project.id)) {
       return NextResponse.json(
         { error: "Project not found" },
         { status: 404 }
@@ -209,7 +215,7 @@ export async function DELETE(
       },
     });
 
-    if (!task) {
+    if (!task || !isTaskAccessible(access, task.id)) {
       return NextResponse.json(
         { error: "Task not found" },
         { status: 404 }
