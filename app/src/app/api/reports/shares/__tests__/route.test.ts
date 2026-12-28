@@ -29,6 +29,11 @@ vi.mock("@/lib/db/prisma", () => ({
         Object.assign(db.report, data);
         return Promise.resolve({ ...db.report });
       }),
+      findUnique: vi.fn(() => Promise.resolve({ ...db.report })),
+      delete: vi.fn(() => {
+        db.report = {};
+        return Promise.resolve();
+      }),
       create: vi.fn(({ data }: { data: Record<string, unknown> }) =>
         Promise.resolve({ id: "share-2", createdAt: new Date(), ...data })
       ),
@@ -38,6 +43,7 @@ vi.mock("@/lib/db/prisma", () => ({
 }));
 
 import { POST } from "../route";
+import { DELETE } from "../[id]/route";
 
 const original = {
   id: "share-1",
@@ -122,5 +128,39 @@ describe("Replacing a shared report", () => {
     Object.assign(db, access);
 
     await expectRefused(await save({ overwrite: true }));
+  });
+});
+
+describe("Deleting a shared report", () => {
+  const remove = () => DELETE({} as NextRequest, { params: Promise.resolve({ id: "share-1" }) });
+
+  beforeEach(() => {
+    db.user = { id: "manager-1", role: "Manager" };
+    db.report = { ...original };
+    db.projectAccess = [];
+    db.taskAccess = [];
+  });
+
+  it.each([
+    ["project", { projectAccess: [{ projectId: "p1" }] }],
+    ["task", { taskAccess: [{ taskId: "t1" }] }],
+  ])("keeps a report created by someone else for a manager with limited %s access", async (_kind, access) => {
+    Object.assign(db, access);
+
+    expect((await remove()).status).toBe(404);
+    expect(db.report).toEqual(original);
+  });
+
+  it("lets a manager with limited access delete their own report", async () => {
+    db.user = { id: "owner-1", role: "Manager" };
+    db.projectAccess = [{ projectId: "p1" }];
+
+    expect((await remove()).status).toBe(204);
+    expect(db.report).toEqual({});
+  });
+
+  it("lets a manager with full access delete a report created by someone else", async () => {
+    expect((await remove()).status).toBe(204);
+    expect(db.report).toEqual({});
   });
 });

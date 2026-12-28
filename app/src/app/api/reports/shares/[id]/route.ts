@@ -7,7 +7,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db/prisma";
 import { requireAuth, getCurrentTenantId, getCurrentUser, authErrorResponse } from "@/lib/auth/helpers";
-import { MANAGER_ROLES } from "@/lib/auth/access";
+import { canModifySharedReport, getMemberAccess } from "@/lib/auth/access";
 
 export async function DELETE(
   request: NextRequest,
@@ -25,10 +25,12 @@ export async function DELETE(
       select: { accountId: true, createdByUserId: true },
     });
 
+    const access = await getMemberAccess(currentUser.id, accountId, currentUser.role);
+
     if (
       !existingReport ||
       existingReport.accountId !== accountId ||
-      (existingReport.createdByUserId !== currentUser.id && !MANAGER_ROLES.includes(currentUser.role))
+      !canModifySharedReport(currentUser, access, existingReport.createdByUserId)
     ) {
       return NextResponse.json(
         { error: "Shared report not found" },

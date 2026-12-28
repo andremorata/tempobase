@@ -134,6 +134,16 @@ export function canModifyEntry(
   return entryUserId === user.id || MANAGER_ROLES.includes(user.role);
 }
 
+/** Only the creator, or a manager with access to every project and task, changes a shared report. */
+export function canModifySharedReport(
+  user: { id: string; role: UserRole },
+  access: MemberAccess,
+  createdByUserId: string,
+): boolean {
+  if (createdByUserId === user.id) return true;
+  return MANAGER_ROLES.includes(user.role) && access.projectIds === null && access.taskIds === null;
+}
+
 type IdList = ReadonlyArray<string | null | undefined> | undefined;
 
 function uniqueIds(ids: IdList): string[] {
