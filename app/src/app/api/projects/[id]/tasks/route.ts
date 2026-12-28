@@ -143,6 +143,8 @@ export async function POST(
         projectId,
         name: validated.name,
         hourlyRate: validated.hourlyRate ?? null,
+        // Only for a creator already limited by task: a first access row would limit anyone else.
+        ...(access.taskIds !== null ? { userAccess: { create: { userId: currentUser.id, accountId } } } : {}),
       },
     });
 

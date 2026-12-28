@@ -7,10 +7,14 @@ const db = vi.hoisted(() => {
   return {
     projectAccess: [] as Array<{ projectId: string }>,
     taskAccess: [] as Array<{ taskId: string }>,
-    project: { findFirst: vi.fn(async () => project), update: vi.fn(async () => project) },
+    project: {
+      findFirst: vi.fn(async () => project),
+      create: vi.fn<(args: { data: Record<string, unknown> }) => Promise<unknown>>(async () => project),
+      update: vi.fn(async () => project),
+    },
     projectTask: {
       findFirst: vi.fn(async () => task),
-      create: vi.fn(async () => task),
+      create: vi.fn<(args: { data: Record<string, unknown> }) => Promise<unknown>>(async () => task),
       update: vi.fn(async () => task),
     },
   };
@@ -34,6 +38,7 @@ vi.mock("@/lib/db/prisma", () => ({
 }));
 
 import { DELETE as deleteProject, PUT as updateProject } from "../route";
+import { POST as createProject } from "../../route";
 import { POST as archiveProject } from "../archive/route";
 import { POST as createTask } from "../tasks/route";
 import { DELETE as deleteTask, PUT as updateTask } from "../tasks/[taskId]/route";
@@ -55,7 +60,7 @@ const routes: Array<[string, () => Promise<Response>]> = [
 ];
 
 function writes() {
-  return [db.project.update, db.projectTask.create, db.projectTask.update].flatMap((fn) => fn.mock.calls).length;
+  return [db.project.update, db.projectTask.create, db.projectTask.update].reduce((total, fn) => total + fn.mock.calls.length, 0);
 }
 
 describe("Manager with limited access", () => {
@@ -85,5 +90,28 @@ describe("Manager with limited access", () => {
 
     expect((await call()).ok).toBe(true);
     expect(writes()).toBe(1);
+  });
+});
+
+describe("Access to what a Manager creates", () => {
+  const own = { create: { userId: "manager", accountId: "acct" } };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    db.projectAccess = [];
+    db.taskAccess = [];
+  });
+
+  it.each([
+    ["no limits", [], [], undefined, undefined],
+    ["limited projects", [{ projectId: "p1" }], [], own, undefined],
+    ["limited tasks", [], [{ taskId: "t1" }], undefined, own],
+  ])("follows the kind of limit for a manager with %s", async (_name, projectAccess, taskAccess, onProject, onTask) => {
+    Object.assign(db, { projectAccess, taskAccess });
+
+    expect((await createProject(request())).status).toBe(201);
+    expect((await createTask(request(), project)).status).toBe(201);
+    expect(db.project.create.mock.calls[0][0].data.userAccess).toEqual(onProject);
+    expect(db.projectTask.create.mock.calls[0][0].data.userAccess).toEqual(onTask);
   });
 });

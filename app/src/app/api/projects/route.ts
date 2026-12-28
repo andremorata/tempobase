@@ -11,7 +11,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db/prisma";
 import { toNumber } from "@/lib/db/decimal";
 import { requireManager, requireAuth, getCurrentTenantId, getCurrentUser, authErrorResponse } from "@/lib/auth/helpers";
-import { canSeeRates, refsBelongToAccount } from "@/lib/auth/access";
+import { canSeeRates, getMemberAccess, refsBelongToAccount } from "@/lib/auth/access";
 
 // ─── List Projects ────────────────────────────────────────────────────────
 
@@ -109,6 +109,7 @@ export async function POST(request: NextRequest) {
   try {
     await requireManager();
     const accountId = await getCurrentTenantId();
+    const { id: userId, role } = await getCurrentUser();
 
     const body = await request.json();
     const validated = CreateProjectSchema.parse(body);
@@ -116,6 +117,8 @@ export async function POST(request: NextRequest) {
     if (!(await refsBelongToAccount(accountId, { clientIds: [validated.clientId] }))) {
       return NextResponse.json({ error: "Client not found" }, { status: 404 });
     }
+
+    const access = await getMemberAccess(userId, accountId, role);
 
     const project = await prisma.project.create({
       data: {
@@ -127,6 +130,8 @@ export async function POST(request: NextRequest) {
         hourlyRate: validated.hourlyRate ?? null,
         budgetHours: validated.budgetHours ?? null,
         ...(validated.color ? { color: validated.color } : {}),
+        // Only for a creator already limited by project: a first access row would limit anyone else.
+        ...(access.projectIds !== null ? { userAccess: { create: { userId, accountId } } } : {}),
       },
       include: {
         client: {
