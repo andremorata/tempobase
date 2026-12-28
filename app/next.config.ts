@@ -19,6 +19,18 @@ const nextConfig: NextConfig = {
     NEXT_PUBLIC_APP_VERSION_BASE: publicVersionBase,
     NEXT_PUBLIC_APP_VERSION: publicVersion,
   },
+  async headers() {
+    return [
+      {
+        source: "/:path*",
+        headers: [
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          { key: "X-Frame-Options", value: "DENY" },
+          { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+        ],
+      },
+    ];
+  },
   turbopack: {
     root: path.resolve(__dirname),
   },

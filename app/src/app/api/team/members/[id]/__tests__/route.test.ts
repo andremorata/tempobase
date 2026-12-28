@@ -16,6 +16,9 @@ const prismaMock = vi.hoisted(() => ({
 
 vi.mock("@/lib/auth/helpers", () => authMock);
 vi.mock("@/lib/db/prisma", () => prismaMock);
+vi.mock("@/lib/audit/logger", () => ({ createAuditLog }));
+
+const createAuditLog = vi.hoisted(() => vi.fn());
 
 import { DELETE, PUT } from "../route";
 
@@ -72,5 +75,28 @@ describe("team member role rules", () => {
     actAs("Owner");
     target("Admin");
     expect((await put("target", { role: "Owner" })).status).toBe(200);
+  });
+
+  it("records a role change in the audit log, and only a role change", async () => {
+    actAs("Owner");
+    prismaMock.prisma.user.findFirst.mockResolvedValue({ id: "target", email: "ana@example.com", role: "Member" });
+
+    prismaMock.prisma.user.update.mockResolvedValue({ id: "target", role: "Member" });
+    await put("target", { canViewAmounts: false });
+    expect(createAuditLog).not.toHaveBeenCalled();
+
+    prismaMock.prisma.user.update.mockResolvedValue({ id: "target", role: "Manager" });
+    await put("target", { role: "Manager" });
+    expect(createAuditLog).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        accountId: "acct",
+        actorUserId: "actor",
+        action: "update",
+        entityType: "User",
+        entityId: "target",
+        summary: "Changed the role of ana@example.com from Member to Manager",
+        changesJson: { before: { role: "Member" }, after: { role: "Manager" } },
+      }),
+    );
   });
 });

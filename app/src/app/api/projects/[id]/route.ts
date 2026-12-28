@@ -111,6 +111,7 @@ export async function PUT(
   try {
     await requireManager();
     const accountId = await getCurrentTenantId();
+    const currentUser = await getCurrentUser();
     const { id } = await params;
 
     const body = await request.json();
@@ -129,7 +130,9 @@ export async function PUT(
       },
     });
 
-    if (!existingProject) {
+    const access = await getMemberAccess(currentUser.id, accountId, currentUser.role);
+
+    if (!existingProject || !isProjectAccessible(access, existingProject.id)) {
       return NextResponse.json(
         { error: "Project not found" },
         { status: 404 }
@@ -232,6 +235,7 @@ export async function DELETE(
   try {
     await requireManager();
     const accountId = await getCurrentTenantId();
+    const currentUser = await getCurrentUser();
     const { id } = await params;
 
     // Check if project exists
@@ -243,7 +247,9 @@ export async function DELETE(
       },
     });
 
-    if (!project) {
+    const access = await getMemberAccess(currentUser.id, accountId, currentUser.role);
+
+    if (!project || !isProjectAccessible(access, project.id)) {
       return NextResponse.json(
         { error: "Project not found" },
         { status: 404 }

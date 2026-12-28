@@ -9,6 +9,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db/prisma";
 import { getCurrentTenantId, requireOwnerOrAdmin, getCurrentUserId, authErrorResponse } from "@/lib/auth/helpers";
+import { createAuditLog } from "@/lib/audit/logger";
 import type { UserRole } from "@prisma/client";
 
 /**
@@ -82,6 +83,21 @@ export async function PUT(
         createdAt: true,
       },
     });
+
+    if (updatedMember.role !== member.role) {
+      await createAuditLog({
+        accountId,
+        actorUserId: session.user.id,
+        actorEmail: session.user.email ?? "",
+        actorName: session.user.name ?? "",
+        actorRole: session.user.role,
+        action: "update",
+        entityType: "User",
+        entityId: member.id,
+        summary: `Changed the role of ${member.email} from ${member.role} to ${updatedMember.role}`,
+        changesJson: { before: { role: member.role }, after: { role: updatedMember.role } },
+      });
+    }
 
     return NextResponse.json(updatedMember);
   } catch (error) {

@@ -19,6 +19,7 @@ const accessMock = vi.hoisted(() => ({
   canModifyEntry: vi.fn(),
   refsBelongToAccount: vi.fn(),
   isProjectOpenForEntries: vi.fn(),
+  MANAGER_ROLES: ["Owner", "Admin", "Manager"],
   PROJECT_NOT_ACTIVE_ERROR: "This project is not active.",
 }));
 
@@ -34,6 +35,7 @@ const prismaMock = vi.hoisted(() => {
     findUniqueOrThrow: vi.fn(),
     create: vi.fn(),
     update: vi.fn(),
+    updateManyAndReturn: vi.fn(),
   };
   const timeEntryTag = {
     createMany: vi.fn(),
@@ -59,6 +61,7 @@ vi.mock("@/lib/db/extensions", () => ({ withTenant: withTenantMock }));
 vi.mock("@/lib/db/prisma", () => prismaMock);
 
 import { POST as createTimeEntry } from "../route";
+import { POST as bulkDelete } from "../bulk-delete/route";
 import { POST as startTimer } from "../start/route";
 import { POST as stopTimer } from "../stop/route";
 import { PUT as updateTimeEntry, DELETE as deleteTimeEntry } from "../[id]/route";
@@ -350,5 +353,28 @@ describe("time-entry audit routes", () => {
         }),
       }),
     );
+  });
+
+  it("records a bulk delete with every deleted entry in one row", async () => {
+    const ids = ["11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"];
+    const request = { json: async () => ({ ids }) } as NextRequest;
+    prismaMock.prisma.timeEntry.updateManyAndReturn.mockResolvedValue(ids.map((id) => buildEntry({ id })));
+
+    expect((await bulkDelete(request)).status).toBe(204);
+    expect(auditMock.createAuditLog).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        actorEmail: "owner@example.com",
+        action: "delete",
+        entityType: "TimeEntry",
+        summary: "Deleted 2 time entries in bulk",
+        changesJson: {
+          entries: ids.map((id) => expect.objectContaining({ id, description: "Tracked work", durationDecimal: 1.5 })),
+        },
+      }),
+    );
+
+    prismaMock.prisma.timeEntry.updateManyAndReturn.mockResolvedValue([]);
+    expect((await bulkDelete(request)).status).toBe(204);
+    expect(auditMock.createAuditLog).toHaveBeenCalledTimes(1);
   });
 });
