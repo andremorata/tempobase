@@ -9,6 +9,7 @@ import { z } from "zod";
 import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/db/prisma";
 import { getCurrentTenantId, requireOwner, authErrorResponse } from "@/lib/auth/helpers";
+import { lockAccount } from "@/lib/auth/last-owner";
 import { createAuditLog } from "@/lib/audit/logger";
 
 const DeleteWorkspaceSchema = z.object({
@@ -64,6 +65,9 @@ export async function POST(request: NextRequest) {
 
     // Soft delete the entire workspace (all entities belong to this account)
     await prisma.$transaction(async (tx) => {
+      // Same lock order as member removal, so the two cannot deadlock
+      await lockAccount(tx, accountId);
+
       // Delete time entry tags
       await tx.timeEntryTag.deleteMany({
         where: {

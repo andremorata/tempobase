@@ -35,6 +35,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { IntegrationTokensCard } from "@/components/settings/integration-tokens-card";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/contexts/auth-context";
@@ -80,7 +81,7 @@ const TIMEZONES = [
 ] as const;
 
 const CURRENCIES = ["USD", "EUR", "GBP", "BRL", "CAD", "AUD", "JPY"] as const;
-const MANAGED_TEAM_ROLES = ["Admin", "Manager", "Member", "Viewer"] as const;
+const MANAGED_TEAM_ROLES = ["Owner", "Admin", "Manager", "Member", "Viewer"] as const;
 const DATE_FORMATS = [
   { value: "system", label: "System locale" },
   { value: "ymd", label: "YYYY-MM-DD" },
@@ -139,6 +140,7 @@ export default function SettingsPage() {
   const [memberRoleDrafts, setMemberRoleDrafts] = useState<Record<string, string>>({});
   const [memberAmountDrafts, setMemberAmountDrafts] = useState<Record<string, boolean>>({});
   const [memberAccessDrafts, setMemberAccessDrafts] = useState<Record<string, MemberAccess>>({});
+  const [memberToRemove, setMemberToRemove] = useState<TeamMember | null>(null);
   const [purgeFrom, setPurgeFrom] = useState("");
   const [purgeTo, setPurgeTo] = useState("");
   const [selfDeletePassword, setSelfDeletePassword] = useState("");
@@ -165,6 +167,10 @@ export default function SettingsPage() {
   const defaultProjectId = profileDraft?.defaultProjectId ?? profile?.defaultProjectId ?? null;
   const defaultLandingPage = profileDraft?.defaultLandingPage ?? profile?.defaultLandingPage ?? "tracker";
   const showAuditMetadata = profileDraft?.showAuditMetadata ?? profile?.showAuditMetadata ?? true;
+  const isLastOwner =
+    isOwner &&
+    teamMembers !== undefined &&
+    !teamMembers.some((member) => member.id !== user?.id && member.role === "Owner" && member.isActive);
   const activeProjects = (projects ?? []).filter((project) => project.status === "Active");
 
   const allTasks = useMemo(
@@ -373,6 +379,7 @@ export default function SettingsPage() {
   const handleRemoveMember = async (memberId: string) => {
     try {
       await removeTeamMember.mutateAsync(memberId);
+      setMemberToRemove(null);
       toast.success("Member removed from the workspace.");
     } catch (error) {
       showErrorToast("Could not remove member.", error, "Failed to remove member.");
@@ -425,10 +432,10 @@ export default function SettingsPage() {
         currentPassword: selfDeletePassword,
       });
       toast.success("Account deleted.", {
-        description: isOwner ? "The workspace is being removed and you will be redirected." : "You will be redirected to sign in.",
+        description: "You will be redirected to sign in.",
       });
       await logout();
-      router.replace(isOwner ? "/register" : "/login");
+      router.replace("/login");
     } catch (error) {
       showErrorToast("Could not delete your account.", error, "Failed to purge your account.");
     }
@@ -775,7 +782,7 @@ export default function SettingsPage() {
                         </p>
                       </div>
 
-                      {member.id !== user?.id && member.role !== "Owner" && (
+                      {member.id !== user?.id && (isOwner || member.role !== "Owner") && (
                         <div className="flex w-full flex-col gap-2 md:w-auto md:min-w-[320px]">
                           <div className="flex flex-col gap-2 md:flex-row">
                             <Select
@@ -797,7 +804,7 @@ export default function SettingsPage() {
                               </SelectTrigger>
                               <SelectContent>
                                 {MANAGED_TEAM_ROLES.filter(
-                                  (role) => !(user?.role === "Admin" && role === "Admin"),
+                                  (role) => isOwner || (role !== "Owner" && role !== "Admin"),
                                 ).map((role) => (
                                   <SelectItem key={role} value={role}>
                                     {role}
@@ -931,7 +938,7 @@ export default function SettingsPage() {
 
                           <Button
                             variant="destructive"
-                            onClick={() => handleRemoveMember(member.id)}
+                            onClick={() => setMemberToRemove(member)}
                             disabled={
                               updateTeamMember.isPending ||
                               removeTeamMember.isPending ||
@@ -1072,8 +1079,13 @@ export default function SettingsPage() {
               <div className="space-y-1">
                 <p className="text-sm font-medium">Delete your account</p>
                 <p className="text-sm text-muted-foreground">
-                  This permanently removes your membership and personal data. If you are the owner, this deletes the full workspace.
+                  This removes you from the workspace. Report links you shared stop working. The workspace and its data stay.
                 </p>
+                {isLastOwner && (
+                  <p className="text-sm font-medium text-destructive">
+                    You are the only active Owner. Make another member an Owner in Team access before deleting your account.
+                  </p>
+                )}
               </div>
 
               <div className="grid gap-4 md:grid-cols-2">
@@ -1102,7 +1114,7 @@ export default function SettingsPage() {
               <Button
                 variant="destructive"
                 onClick={handleDeleteCurrentUser}
-                disabled={deleteCurrentUser.isPending}
+                disabled={deleteCurrentUser.isPending || isLastOwner}
               >
                 <Trash2 className="mr-2 h-4 w-4" />
                 {deleteCurrentUser.isPending ? "Deleting…" : "Delete my account"}
@@ -1154,6 +1166,21 @@ export default function SettingsPage() {
           </CardContent>
         </Card>
       )}
+
+      <ConfirmDialog
+        open={!!memberToRemove}
+        onOpenChange={(open) => !open && setMemberToRemove(null)}
+        title="Remove member"
+        description={
+          memberToRemove
+            ? `${memberToRemove.firstName} ${memberToRemove.lastName} will lose access to the workspace. Report links they shared will stop working.`
+            : ""
+        }
+        confirmLabel="Remove"
+        variant="destructive"
+        loading={removeTeamMember.isPending}
+        onConfirm={() => memberToRemove && void handleRemoveMember(memberToRemove.id)}
+      />
     </div>
   );
 }
