@@ -8,7 +8,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db/prisma";
-import { requireManager, requireAuth, getCurrentTenantId, authErrorResponse } from "@/lib/auth/helpers";
+import { requireManager, requireAuth, getCurrentTenantId, getCurrentUser, authErrorResponse } from "@/lib/auth/helpers";
+import { canSeeClientContact, getMemberAccess } from "@/lib/auth/access";
 
 // ─── List Clients ─────────────────────────────────────────────────────────
 
@@ -16,6 +17,8 @@ export async function GET() {
   try {
     await requireAuth();
     const accountId = await getCurrentTenantId();
+    const currentUser = await getCurrentUser();
+    const access = await getMemberAccess(currentUser.id, accountId, currentUser.role);
 
     const clients = await prisma.client.findMany({
       where: {
@@ -26,6 +29,7 @@ export async function GET() {
         projects: {
           where: {
             isDeleted: false,
+            ...(access.projectIds !== null && { id: { in: access.projectIds } }),
           },
           select: {
             id: true,
@@ -43,9 +47,7 @@ export async function GET() {
         id: c.id,
         accountId: c.accountId,
         name: c.name,
-        email: c.email,
-        phone: c.phone,
-        notes: c.notes,
+        ...(canSeeClientContact(currentUser) && { email: c.email, phone: c.phone, notes: c.notes }),
         isArchived: c.isArchived,
         createdAt: c.createdAt,
         updatedAt: c.updatedAt,

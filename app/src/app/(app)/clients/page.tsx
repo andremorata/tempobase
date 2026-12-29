@@ -27,6 +27,27 @@ import { useAuth } from "@/contexts/auth-context";
 import { hasRole, MANAGER_ROLES } from "@/lib/auth/roles";
 import type { Client, CreateClientRequest } from "@/lib/api/types";
 
+const contactColumns: ColumnDef<Client>[] = [
+  {
+    accessorKey: "email",
+    header: "Email",
+    cell: ({ row }) => (
+      <span className="text-muted-foreground">
+        {row.original.email ?? "–"}
+      </span>
+    ),
+  },
+  {
+    accessorKey: "phone",
+    header: "Phone",
+    cell: ({ row }) => (
+      <span className="text-muted-foreground">
+        {row.original.phone ?? "–"}
+      </span>
+    ),
+  },
+];
+
 export default function ClientsPage() {
   const { user } = useAuth();
   const canManage = hasRole(MANAGER_ROLES, user?.role);
@@ -89,24 +110,7 @@ export default function ClientsPage() {
         <span className="font-medium">{row.original.name}</span>
       ),
     },
-    {
-      accessorKey: "email",
-      header: "Email",
-      cell: ({ row }) => (
-        <span className="text-muted-foreground">
-          {row.original.email ?? "–"}
-        </span>
-      ),
-    },
-    {
-      accessorKey: "phone",
-      header: "Phone",
-      cell: ({ row }) => (
-        <span className="text-muted-foreground">
-          {row.original.phone ?? "–"}
-        </span>
-      ),
-    },
+    ...(canManage ? contactColumns : []),
     {
       accessorKey: "createdAt",
       header: "Created",
