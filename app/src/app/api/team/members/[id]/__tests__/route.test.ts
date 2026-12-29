@@ -77,12 +77,12 @@ describe("team member role rules", () => {
     expect((await put("target", { role: "Owner" })).status).toBe(200);
   });
 
-  it("records a role change in the audit log, and only a role change", async () => {
+  it("records a role change in the audit log, and nothing when nothing changes", async () => {
     actAs("Owner");
     prismaMock.prisma.user.findFirst.mockResolvedValue({ id: "target", email: "ana@example.com", role: "Member" });
 
     prismaMock.prisma.user.update.mockResolvedValue({ id: "target", role: "Member" });
-    await put("target", { canViewAmounts: false });
+    await put("target", { role: "Member" });
     expect(createAuditLog).not.toHaveBeenCalled();
 
     prismaMock.prisma.user.update.mockResolvedValue({ id: "target", role: "Manager" });
@@ -96,6 +96,44 @@ describe("team member role rules", () => {
         entityId: "target",
         summary: "Changed the role of ana@example.com from Member to Manager",
         changesJson: { before: { role: "Member" }, after: { role: "Manager" } },
+      }),
+    );
+  });
+
+  it.each([
+    [false, "Stopped ana@example.com from viewing amounts"],
+    [true, "Allowed ana@example.com to view amounts"],
+  ])("records a change of canViewAmounts to %s", async (canViewAmounts, summary) => {
+    actAs("Owner");
+    const member = { id: "target", email: "ana@example.com", role: "Member" };
+    prismaMock.prisma.user.findFirst.mockResolvedValue({ ...member, canViewAmounts: !canViewAmounts });
+    prismaMock.prisma.user.update.mockResolvedValue({ ...member, canViewAmounts });
+
+    await put("target", { canViewAmounts });
+    expect(createAuditLog).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        action: "update",
+        entityType: "User",
+        entityId: "target",
+        summary,
+        changesJson: { before: { canViewAmounts: !canViewAmounts }, after: { canViewAmounts } },
+      }),
+    );
+  });
+
+  it("records the removal of a member", async () => {
+    actAs("Owner");
+    prismaMock.prisma.user.findFirst.mockResolvedValue({ id: "target", email: "ana@example.com", role: "Member" });
+
+    expect((await DELETE({} as NextRequest, params("target"))).status).toBe(200);
+    expect(createAuditLog).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        accountId: "acct",
+        actorUserId: "actor",
+        action: "delete",
+        entityType: "User",
+        entityId: "target",
+        summary: "Removed ana@example.com from the workspace",
       }),
     );
   });

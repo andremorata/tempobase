@@ -10,7 +10,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db/prisma";
 import type { ReportGroupByInput } from "@/lib/api/types";
 import { requireAuth, getCurrentTenantId, getCurrentUser, authErrorResponse } from "@/lib/auth/helpers";
-import { MANAGER_ROLES } from "@/lib/auth/access";
+import { canModifyReport, getMemberAccess } from "@/lib/auth/access";
 import { toPersistedReportGroupBy } from "@/lib/reports/group-by";
 import type { ChartGranularity } from "@/lib/reports/granularity";
 
@@ -90,10 +90,12 @@ export async function PUT(
       select: { accountId: true, createdByUserId: true },
     });
 
+    const access = await getMemberAccess(currentUser.id, accountId, currentUser.role);
+
     if (
       !existingReport ||
       existingReport.accountId !== accountId ||
-      (existingReport.createdByUserId !== currentUser.id && !MANAGER_ROLES.includes(currentUser.role))
+      !canModifyReport(currentUser, access, existingReport.createdByUserId)
     ) {
       return NextResponse.json(
         { error: "Saved report not found" },
@@ -193,10 +195,12 @@ export async function DELETE(
       select: { accountId: true, createdByUserId: true },
     });
 
+    const access = await getMemberAccess(currentUser.id, accountId, currentUser.role);
+
     if (
       !existingReport ||
       existingReport.accountId !== accountId ||
-      (existingReport.createdByUserId !== currentUser.id && !MANAGER_ROLES.includes(currentUser.role))
+      !canModifyReport(currentUser, access, existingReport.createdByUserId)
     ) {
       return NextResponse.json(
         { error: "Saved report not found" },

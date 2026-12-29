@@ -173,6 +173,9 @@ export async function PUT(
     if (!isEntryVisible(access, existingEntry.userId) || !isProjectAccessible(access, existingEntry.projectId)) {
       return NextResponse.json({ error: "Time entry not found" }, { status: 404 });
     }
+    if (!isTaskAccessible(access, existingEntry.taskId)) {
+      return NextResponse.json({ error: "Time entry not found" }, { status: 404 });
+    }
     if (!canModifyEntry(currentUser, existingEntry.userId)) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
@@ -410,6 +413,9 @@ export async function DELETE(
 
     // Enforce access restrictions
     if (!isEntryVisible(access, entry.userId) || !isProjectAccessible(access, entry.projectId)) {
+      return NextResponse.json({ error: "Time entry not found" }, { status: 404 });
+    }
+    if (!isTaskAccessible(access, entry.taskId)) {
       return NextResponse.json({ error: "Time entry not found" }, { status: 404 });
     }
     if (!canModifyEntry(currentUser, entry.userId)) {

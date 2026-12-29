@@ -9,7 +9,7 @@ import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "@/lib/db/prisma";
 import { requireTracker, getCurrentTenantId, getCurrentUser, authErrorResponse } from "@/lib/auth/helpers";
-import { getMemberAccess, MANAGER_ROLES } from "@/lib/auth/access";
+import { applyAccessFilter, getMemberAccess } from "@/lib/auth/access";
 
 const BulkTagSchema = z.object({
   entryIds: z.array(z.string().uuid()).min(1),
@@ -26,15 +26,13 @@ export async function PUT(request: NextRequest) {
     const body = await request.json();
     const validated = BulkTagSchema.parse(body);
 
-    // Verify all entries belong to this account, scoped to accessible projects
+    // Verify all entries belong to this account, scoped to the caller's access
     const entryWhere: Prisma.TimeEntryWhereInput = {
       id: { in: validated.entryIds },
       accountId,
       isDeleted: false,
-      ...(access.projectIds !== null ? { projectId: { in: access.projectIds } } : {}),
-      // Only managers act on other users' entries
-      ...(MANAGER_ROLES.includes(currentUser.role) ? {} : { userId: currentUser.id }),
     };
+    applyAccessFilter(entryWhere, access);
 
     const entries = await prisma.timeEntry.findMany({
       where: entryWhere,

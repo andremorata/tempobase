@@ -134,8 +134,8 @@ export function canModifyEntry(
   return entryUserId === user.id || MANAGER_ROLES.includes(user.role);
 }
 
-/** Only the creator, or a manager with access to every project and task, changes a shared report. */
-export function canModifySharedReport(
+/** Only the creator, or a manager with access to every project and task, changes a saved or shared report. */
+export function canModifyReport(
   user: { id: string; role: UserRole },
   access: MemberAccess,
   createdByUserId: string,

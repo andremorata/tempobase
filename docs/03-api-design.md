@@ -39,8 +39,9 @@
 - Members only read and write their own time entries; `applyAccessFilter` in `app/src/lib/auth/access.ts` scopes lists and reports. Managers and above write other users' entries.
 - Ids received in a body (project, task, tag, client) are checked against the caller's account with `refsBelongToAccount`.
 - Public shared reports apply the creator's current scope and amounts permission at view time.
-- `POST /api/reports/shares` with `overwrite: true` replaces a report of the same name only for its creator or for a manager with no project or task restrictions. Anyone else gets 403 `NAME_TAKEN` and must choose another name. `DELETE /api/reports/shares/[id]` follows the same rule and answers 404.
-- Project and task writes respect the manager's project and task restrictions. A project or task outside them answers 404.
+- `POST /api/reports/shares` with `overwrite: true` replaces a report of the same name only for its creator or for a manager with no project or task restrictions. Anyone else gets 403 `NAME_TAKEN` and must choose another name. `DELETE /api/reports/shares/[id]` and `PUT`/`DELETE /api/reports/saved/[id]` follow the same rule and answer 404.
+- Time entry writes respect the caller's project and task restrictions, also for the caller's own entries, on the single, bulk and integration routes. An entry outside them answers 404; `POST /api/time-entries/bulk-delete` skips it, and takes at most 1,000 ids per request. The bulk routes use the scope of the entry list. `POST /api/time-entries/stop` always stops the caller's own timer.
+- Project and task writes respect the manager's project and task restrictions. A project or task outside them answers 404. A manager limited by project gets access to each project they create, and one limited by task to each task they create, in the same transaction.
 - Auth failures return 401/403 through `authErrorResponse`, not 500.
 
 ### Integration tokens (local MCP)
@@ -88,7 +89,7 @@ The `create` scope never writes an entry by itself. The MCP prepares an operatio
 The `correct` scope, separate from `create`, prepares a `correct_entry` operation for one of the caller's own entries. It follows the same prepare, confirm, cancel, idempotency and expiry rules as `create_entry`.
 
 - Prepare loads the entry by `entryId` for the token owner only, also for Owner and Admin. Another user's or account's entry, or a deleted one, returns 404; a running timer returns 409. A correction that changes nothing returns 400.
-- The rules are those of `PUT /api/time-entries/[id]` on the entry plus the changes: the entry's project still in access, new project and task in the account and access, active project only when the project changes, end after start, at most 24 hours. A task must belong to the resulting project, otherwise 400 asks for `taskId` (`null` clears it).
+- The rules are those of `PUT /api/time-entries/[id]` on the entry plus the changes: the entry's project and task still in access, new project and task in the account and access, active project only when the project changes, end after start, at most 24 hours. A task must belong to the resulting project, otherwise 400 asks for `taskId` (`null` clears it).
 - Prepare stores `before`, the entry's six previewed fields at that moment. The view returns `before`, `entry` (the result after the changes), `changedFields` and `previewVersion` (a short SHA-256 of `before`; of the entry for `create_entry`). A re-opened cancelled or expired correction takes a fresh `before`.
 - The same key on a confirmed correction returns it while the entry still has the values it wrote, so a retry stays idempotent. Once the entry no longer has them (for example billable true, then false, then true again), the operation is re-opened as `pending` with a fresh `before`, cleared `confirmedAt` and `result_entry_id`, and a new expiry. The audit log keeps each confirmed write.
 - The project-and-task check runs only when the correction sends `projectId` or `taskId`, so an entry whose task was deleted later still takes a time or description change, as in `PUT`.

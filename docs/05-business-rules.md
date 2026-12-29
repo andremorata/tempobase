@@ -130,7 +130,8 @@
 - Audit visibility is restricted to the roles allowed by the product.
 - Audit records must remain tenant-isolated.
 - A bulk delete writes one record with every deleted entry. A time entry purge writes one record with the period and the count.
-- A member role change records the previous and the new role.
+- A member role change records the previous and the new role. A change to `canViewAmounts` records the previous and the new value.
+- Removing a member, deleting your own user and deleting the workspace each write one record. Those are soft deletes, so the record stays in the database. After a workspace is deleted, nobody can sign in to read it.
 
 ## 5. Permissions Matrix
 

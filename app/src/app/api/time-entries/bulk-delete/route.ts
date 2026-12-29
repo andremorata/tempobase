@@ -9,12 +9,12 @@ import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "@/lib/db/prisma";
 import { requireTracker, getCurrentTenantId, getCurrentUser, authErrorResponse } from "@/lib/auth/helpers";
-import { getMemberAccess, MANAGER_ROLES } from "@/lib/auth/access";
+import { applyAccessFilter, getMemberAccess } from "@/lib/auth/access";
 import { createAuditLog } from "@/lib/audit/logger";
 import { toTimeEntryAuditSnapshot } from "../audit";
 
 const BulkDeleteSchema = z.object({
-  ids: z.array(z.string().uuid()).min(1),
+  ids: z.array(z.string().uuid()).min(1).max(1000),
 });
 
 export async function POST(request: NextRequest) {
@@ -27,15 +27,13 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const validated = BulkDeleteSchema.parse(body);
 
-    // Build the where clause — restrict to accessible projects if the user is scoped
+    // Same scope as the entry list: own entries for Members, plus project and task restrictions
     const where: Prisma.TimeEntryWhereInput = {
       id: { in: validated.ids },
       accountId,
       isDeleted: false,
-      ...(access.projectIds !== null ? { projectId: { in: access.projectIds } } : {}),
-      // Only managers act on other users' entries
-      ...(MANAGER_ROLES.includes(currentUser.role) ? {} : { userId: currentUser.id }),
     };
+    applyAccessFilter(where, access);
 
     // Soft delete all entries
     const deleted = await prisma.timeEntry.updateManyAndReturn({

@@ -8,7 +8,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/db/prisma";
-import { requireAuth, getCurrentUserId, authErrorResponse } from "@/lib/auth/helpers";
+import { requireAuth, authErrorResponse } from "@/lib/auth/helpers";
+import { createAuditLog } from "@/lib/audit/logger";
 
 const DeleteCurrentUserSchema = z.object({
   confirmationText: z.string().min(1),
@@ -17,8 +18,8 @@ const DeleteCurrentUserSchema = z.object({
 
 export async function POST(request: NextRequest) {
   try {
-    await requireAuth();
-    const userId = await getCurrentUserId();
+    const { user: actor } = await requireAuth();
+    const userId = actor.id;
 
     const body = await request.json();
     const validated = DeleteCurrentUserSchema.parse(body);
@@ -68,6 +69,18 @@ export async function POST(request: NextRequest) {
         isActive: false,
         updatedAt: new Date(),
       },
+    });
+
+    await createAuditLog({
+      accountId: actor.accountId,
+      actorUserId: userId,
+      actorEmail: actor.email ?? "",
+      actorName: actor.name ?? "",
+      actorRole: actor.role,
+      action: "delete",
+      entityType: "User",
+      entityId: userId,
+      summary: "Deleted their own user",
     });
 
     return NextResponse.json({ success: true });

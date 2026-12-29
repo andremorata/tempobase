@@ -6,7 +6,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db/prisma";
 import { requireAuth, getCurrentTenantId, getCurrentUser, authErrorResponse } from "@/lib/auth/helpers";
-import { canModifyEntry, getMemberAccess, isEntryVisible, isProjectAccessible } from "@/lib/auth/access";
+import { canModifyEntry, getMemberAccess, isEntryVisible, isProjectAccessible, isTaskAccessible } from "@/lib/auth/access";
 import { mapTimeEntry } from "../../mappers";
 
 const AdjustStartTimeSchema = z.object({
@@ -44,6 +44,9 @@ export async function PATCH(
 
     // Enforce access restrictions
     if (!isEntryVisible(access, entry.userId) || !isProjectAccessible(access, entry.projectId)) {
+      return NextResponse.json({ error: "Time entry not found" }, { status: 404 });
+    }
+    if (!isTaskAccessible(access, entry.taskId)) {
       return NextResponse.json({ error: "Time entry not found" }, { status: 404 });
     }
     if (!canModifyEntry(currentUser, entry.userId)) {

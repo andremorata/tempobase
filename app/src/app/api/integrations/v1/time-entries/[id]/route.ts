@@ -11,7 +11,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { isProjectAccessible } from "@/lib/auth/access";
+import { isProjectAccessible, isTaskAccessible } from "@/lib/auth/access";
 import { prisma } from "@/lib/db/prisma";
 import {
   changedFields,
@@ -82,7 +82,7 @@ export async function DELETE(request: NextRequest, { params }: Context) {
 
     // Same access rule as DELETE /api/time-entries/[id], restricted to the token owner's entries.
     const entry = await prisma.timeEntry.findFirst({ where: { id, accountId: caller.accountId, userId: caller.userId } });
-    if (!entry || !isProjectAccessible(caller.access, entry.projectId)) return notFound();
+    if (!entry || !isProjectAccessible(caller.access, entry.projectId) || !isTaskAccessible(caller.access, entry.taskId)) return notFound();
 
     if (!entry.isDeleted) {
       const deleted = await prisma.timeEntry.updateMany({

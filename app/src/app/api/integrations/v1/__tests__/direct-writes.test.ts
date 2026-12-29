@@ -18,11 +18,12 @@ import { DELETE as deleteEntry, PATCH as correctEntry } from "../time-entries/[i
 
 const NOW = new Date("2026-11-22T12:00:00.000Z");
 const entryId = (n: number) => `eeeeeeee-0000-4000-8000-${String(n).padStart(12, "0")}`;
-// Fixture entries: 1 is the admin's "Review PR #42", 5 a running timer of the admin, 6 memberA's, 7 memberA2's, 9 ownerB's.
+// Fixture entries: 1 is the admin's "Review PR #42", 5 a running timer of the admin, 6 memberA's, 7 memberA2's, 8 memberTaskA's, 9 ownerB's.
 const ADMIN_ENTRY = entryId(1);
 const ADMIN_TIMER = entryId(5);
 const MEMBER_ENTRY = entryId(6);
 const MEMBER2_ENTRY = entryId(7);
+const TASK_MEMBER_ENTRY = entryId(8);
 const OWNER_B_ENTRY = entryId(9);
 
 const ENTRY = {
@@ -221,5 +222,18 @@ describe("direct writes (write scope)", () => {
       expect(row(id)).toEqual(before);
       expect(state.db.auditLogs).toHaveLength(0);
     });
+  });
+
+  it("does not find the owner's entry on a task outside their access", async () => {
+    const token = state.db.addToken(ids.memberTaskA, { scopes: ["read", "write"] });
+    row(TASK_MEMBER_ENTRY).taskId = ids.taskA2;
+
+    expect((await correct(token, TASK_MEMBER_ENTRY, { description: "Changed" })).status).toBe(404);
+    expect((await remove(token, TASK_MEMBER_ENTRY)).status).toBe(404);
+    expect(row(TASK_MEMBER_ENTRY)).toMatchObject({ description: null, isDeleted: false });
+
+    row(TASK_MEMBER_ENTRY).taskId = ids.taskA1;
+    expect((await correct(token, TASK_MEMBER_ENTRY, { description: "Changed" })).status).toBe(200);
+    expect((await remove(token, TASK_MEMBER_ENTRY)).status).toBe(200);
   });
 });
