@@ -12,8 +12,8 @@ import { requireTracker, getCurrentTenantId, getCurrentUser, authErrorResponse }
 import { applyAccessFilter, getMemberAccess } from "@/lib/auth/access";
 
 const BulkTagSchema = z.object({
-  entryIds: z.array(z.string().uuid()).min(1),
-  tagIds: z.array(z.string().uuid()).min(1),
+  entryIds: z.array(z.string().uuid()).min(1).max(1000),
+  tagIds: z.array(z.string().uuid()).min(1).max(1000),
 });
 
 export async function PUT(request: NextRequest) {
