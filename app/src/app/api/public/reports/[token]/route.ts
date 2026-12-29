@@ -117,12 +117,12 @@ export async function GET(
         filtersJson: true,
         expiresAt: true,
         account: { select: { isDeleted: true } },
-        createdBy: { select: { id: true, role: true, canViewAmounts: true } },
+        createdBy: { select: { id: true, role: true, canViewAmounts: true, isActive: true, isDeleted: true } },
       },
     });
 
-    // A deleted workspace revokes every link it shared.
-    if (!shared || shared.account.isDeleted) {
+    // A deleted workspace, or a removed or deactivated creator, revokes the link.
+    if (!shared || shared.account.isDeleted || shared.createdBy.isDeleted || !shared.createdBy.isActive) {
       return NextResponse.json(
         { error: "Shared report not found" },
         { status: 404 }
