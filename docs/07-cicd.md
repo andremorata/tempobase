@@ -10,14 +10,22 @@
 
 ## 2. CI Gates
 
-| Gate | Purpose |
+`.github/workflows/ci.yml` runs on every pull request and on every push to `main`. It uses no repository secrets, so it also runs on pull requests from forks.
+
+| Job | Checks |
 | --- | --- |
-| Install | Ensure reproducible dependency resolution |
-| Lint | Catch style and obvious correctness issues |
-| Build | Verify Next.js production build |
-| Unit tests | Validate pure logic, helpers, hooks, and components |
-| Integration tests | Validate Route Handlers + Prisma + PostgreSQL behavior |
-| E2E smoke | Validate critical user journeys where appropriate |
+| `app (lint)` | ESLint |
+| `app (typecheck)` | `tsc --noEmit` |
+| `app (test)` | Vitest suite |
+| `app (build)` | `prisma migrate deploy` on an empty disposable PostgreSQL, then the Next.js production build |
+| `extensions` | MCP server typecheck, tests and build; Chrome extension lint and build |
+| `ci` | Fails unless every job above succeeds. This is the check to require on `main`. |
+
+Every job installs with the frozen lockfile. Playwright E2E tests do not run in CI; run `pnpm test:e2e` locally.
+
+Actions are pinned to a full commit SHA. Dependabot (`.github/dependabot.yml`) proposes updates weekly.
+
+A Vercel production deployment starts on the push to `main` and does not wait for this workflow.
 
 ## 3. Suggested Commands
 
@@ -25,6 +33,7 @@
 | --- | --- |
 | Install | `pnpm --dir app install --frozen-lockfile` locally, or Vercel install with root directory `app` |
 | Lint | `pnpm lint` |
+| Typecheck | `pnpm --dir app exec tsc --noEmit` |
 | Build | `pnpm build` |
 | Unit/UI tests | `pnpm test` |
 | E2E tests | `pnpm test:e2e` |
