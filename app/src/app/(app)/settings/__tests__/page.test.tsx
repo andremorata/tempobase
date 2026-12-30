@@ -474,4 +474,48 @@ describe("SettingsPage", () => {
       });
     });
   });
+
+  it("asks for confirmation and warns about shared links before removing a member", async () => {
+    mockRemoveTeamMember.mockResolvedValue(undefined);
+    const user = userEvent.setup();
+    render(<SettingsPage />);
+
+    await user.click(screen.getByRole("button", { name: /remove member/i }));
+    expect(await screen.findByText(/morgan member .*report links they shared will stop working/i)).toBeInTheDocument();
+    expect(mockRemoveTeamMember).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Remove" }));
+    await waitFor(() => expect(mockRemoveTeamMember).toHaveBeenCalledWith("user-2"));
+  });
+
+  it("tells the last active Owner to pass ownership before deleting their account", () => {
+    render(<SettingsPage />);
+
+    expect(screen.getByText(/you are the only active owner/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /delete my account/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /delete workspace/i })).toBeEnabled();
+  });
+
+  it("lets an Owner delete their account when another Owner is active", () => {
+    teamMembersData[1].role = "Owner";
+    render(<SettingsPage />);
+
+    expect(screen.queryByText(/you are the only active owner/i)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /delete my account/i })).toBeEnabled();
+  });
+
+  it.each([
+    ["Owner", true],
+    ["Admin", false],
+  ] as const)("offers the Owner role to %s: %s", async (role, offered) => {
+    currentUser = { ...currentUser!, role };
+    seedData();
+    const user = userEvent.setup();
+    render(<SettingsPage />);
+
+    await user.click(screen.getAllByRole("combobox").find((box) => box.textContent?.includes("Member"))!);
+    await screen.findByRole("option", { name: "Viewer" });
+
+    expect(screen.queryAllByRole("option", { name: "Owner" })).toHaveLength(offered ? 1 : 0);
+  });
 });

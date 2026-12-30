@@ -10,7 +10,9 @@ const authMock = vi.hoisted(() => ({
 
 const prismaMock = vi.hoisted(() => ({
   prisma: {
-    user: { findFirst: vi.fn(), update: vi.fn() },
+    user: { findFirst: vi.fn(), findMany: vi.fn(), update: vi.fn() },
+    $queryRaw: vi.fn(),
+    $transaction: vi.fn(),
   },
 }));
 
@@ -40,6 +42,8 @@ describe("team member role rules", () => {
     vi.clearAllMocks();
     authMock.getCurrentTenantId.mockResolvedValue("acct");
     prismaMock.prisma.user.update.mockResolvedValue({ id: "target" });
+    prismaMock.prisma.user.findMany.mockResolvedValue([{ id: "actor" }]);
+    prismaMock.prisma.$transaction.mockImplementation(async (run) => run(prismaMock.prisma));
   });
 
   it("stops an Admin from granting Owner or Admin", async () => {
@@ -136,5 +140,53 @@ describe("team member role rules", () => {
         summary: "Removed ana@example.com from the workspace",
       }),
     );
+  });
+
+  describe("the last active Owner", () => {
+    const db = prismaMock.prisma;
+
+    beforeEach(() => {
+      actAs("Owner");
+      target("Owner");
+    });
+
+    it.each([
+      ["demoted", () => put("target", { role: "Admin" })],
+      ["removed", () => DELETE({} as NextRequest, params("target"))],
+    ])("is not %s", async (_action, send) => {
+      db.user.findMany.mockResolvedValue([{ id: "target" }]);
+
+      const response = await send();
+
+      expect(response.status).toBe(409);
+      expect(await response.json()).toEqual({
+        error: "This is the only active Owner of the workspace. Make another member an Owner first.",
+        code: "LAST_OWNER",
+      });
+      expect(db.user.update).not.toHaveBeenCalled();
+      expect(createAuditLog).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ["demoted", () => put("target", { role: "Admin" })],
+      ["removed", () => DELETE({} as NextRequest, params("target"))],
+    ])("does not stop another Owner from being %s", async (_action, send) => {
+      db.user.findMany.mockResolvedValue([{ id: "actor" }, { id: "target" }]);
+
+      expect((await send()).status).toBe(200);
+      expect(db.user.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { accountId: "acct", role: "Owner", isActive: true, isDeleted: false } }),
+      );
+      // The account is locked before the owners are counted
+      expect(db.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(db.user.findMany.mock.invocationCallOrder[0]);
+    });
+
+    it("cannot demote or remove themselves", async () => {
+      actAs("Owner", "target");
+
+      expect((await put("target", { role: "Admin" })).status).toBe(403);
+      expect((await DELETE({} as NextRequest, params("target"))).status).toBe(400);
+      expect(db.user.update).not.toHaveBeenCalled();
+    });
   });
 });

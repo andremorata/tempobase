@@ -4,6 +4,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const db = vi.hoisted(() => ({
   user: { id: "member-1", role: "Member" },
   report: {} as Record<string, unknown>,
+  reports: [] as Array<Record<string, unknown>>,
+  creatorActive: true,
   projectAccess: [] as Array<{ projectId: string }>,
   taskAccess: [] as Array<{ taskId: string }>,
 }));
@@ -23,7 +25,10 @@ vi.mock("@/lib/db/prisma", () => ({
     userTaskAccess: { findMany: vi.fn(() => Promise.resolve(db.taskAccess)) },
     sharedReport: {
       findFirst: vi.fn(({ where }: { where: { name: string } }) =>
-        Promise.resolve(where.name === db.report.name ? { ...db.report } : null)
+        Promise.resolve(where.name === db.report.name && db.creatorActive ? { ...db.report } : null)
+      ),
+      findMany: vi.fn(({ where }: { where: { createdByUserId?: string } }) =>
+        Promise.resolve(db.reports.filter((r) => !where.createdByUserId || r.createdByUserId === where.createdByUserId))
       ),
       update: vi.fn(({ data }: { data: Record<string, unknown> }) => {
         Object.assign(db.report, data);
@@ -42,7 +47,8 @@ vi.mock("@/lib/db/prisma", () => ({
   __esModule: true,
 }));
 
-import { POST } from "../route";
+import { prisma } from "@/lib/db/prisma";
+import { GET, POST } from "../route";
 import { DELETE } from "../[id]/route";
 
 const original = {
@@ -77,6 +83,7 @@ async function expectRefused(response: Response) {
 describe("Replacing a shared report", () => {
   beforeEach(() => {
     db.user = { id: "member-1", role: "Member" };
+    db.creatorActive = true;
     db.report = { ...original };
     db.projectAccess = [];
     db.taskAccess = [];
@@ -128,6 +135,60 @@ describe("Replacing a shared report", () => {
     Object.assign(db, access);
 
     await expectRefused(await save({ overwrite: true }));
+  });
+});
+
+describe("Reusing the name of a link whose creator left", () => {
+  it("creates a new link and leaves the old one unchanged", async () => {
+    db.user = { id: "owner-1", role: "Owner" };
+    db.creatorActive = false;
+    db.report = { ...original };
+
+    const response = await save();
+
+    expect(response.status).toBe(201);
+    expect((await response.json()).token).not.toBe("original-token");
+    expect(db.report).toEqual(original);
+    expect(prisma.sharedReport.findFirst).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        where: { accountId: "acct-1", name: "Client report", createdBy: { isActive: true, isDeleted: false } },
+      })
+    );
+  });
+});
+
+describe("Listing shared reports", () => {
+  const list = async () => ((await (await GET()).json()) as Array<{ id: string }>).map((r) => r.id);
+
+  beforeEach(() => {
+    db.reports = [
+      { ...original, id: "own", createdByUserId: "user-1" },
+      { ...original, id: "other", createdByUserId: "user-2" },
+    ];
+    db.projectAccess = [];
+    db.taskAccess = [];
+  });
+
+  it.each(["Owner", "Admin", "Manager"])("shows every link to %s with full access", async (role) => {
+    db.user = { id: "user-1", role };
+
+    expect(await list()).toEqual(["own", "other"]);
+  });
+
+  it.each([
+    ["project", { projectAccess: [{ projectId: "p1" }] }],
+    ["task", { taskAccess: [{ taskId: "t1" }] }],
+  ])("shows only their own links to a manager with limited %s access", async (_kind, access) => {
+    db.user = { id: "user-1", role: "Manager" };
+    Object.assign(db, access);
+
+    expect(await list()).toEqual(["own"]);
+  });
+
+  it.each(["Member", "Viewer"])("shows only their own links to %s", async (role) => {
+    db.user = { id: "user-1", role };
+
+    expect(await list()).toEqual(["own"]);
   });
 });
 

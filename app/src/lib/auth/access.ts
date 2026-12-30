@@ -134,14 +134,23 @@ export function canModifyEntry(
   return entryUserId === user.id || MANAGER_ROLES.includes(user.role);
 }
 
+/** Client email, phone and notes are for the roles that manage clients. */
+export function canSeeClientContact(user: { role: UserRole }): boolean {
+  return MANAGER_ROLES.includes(user.role);
+}
+
+/** A manager with access to every project and task manages the reports of the whole workspace. */
+export function canManageAllReports(user: { role: UserRole }, access: MemberAccess): boolean {
+  return MANAGER_ROLES.includes(user.role) && access.projectIds === null && access.taskIds === null;
+}
+
 /** Only the creator, or a manager with access to every project and task, changes a saved or shared report. */
 export function canModifyReport(
   user: { id: string; role: UserRole },
   access: MemberAccess,
   createdByUserId: string,
 ): boolean {
-  if (createdByUserId === user.id) return true;
-  return MANAGER_ROLES.includes(user.role) && access.projectIds === null && access.taskIds === null;
+  return createdByUserId === user.id || canManageAllReports(user, access);
 }
 
 type IdList = ReadonlyArray<string | null | undefined> | undefined;

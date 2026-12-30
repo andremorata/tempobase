@@ -2,6 +2,7 @@ import type { ChartGranularity } from "@/lib/reports/granularity";
 
 // ─── Clients ────────────────────────────────────────────────────────────────
 
+/** email, phone and notes come only for the roles that manage clients. */
 export interface Client {
   id: string;
   accountId: string;
@@ -526,7 +527,7 @@ export interface TeamMember {
 }
 
 export interface UpdateTeamMemberRequest {
-  role?: "Admin" | "Manager" | "Member" | "Viewer";
+  role?: "Owner" | "Admin" | "Manager" | "Member" | "Viewer";
   canViewAmounts?: boolean;
 }
 

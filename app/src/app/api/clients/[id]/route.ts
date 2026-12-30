@@ -10,7 +10,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "@/lib/db/prisma";
-import { requireManager, requireAuth, getCurrentTenantId, authErrorResponse } from "@/lib/auth/helpers";
+import { requireManager, requireAuth, getCurrentTenantId, getCurrentUser, authErrorResponse } from "@/lib/auth/helpers";
+import { canSeeClientContact, getMemberAccess } from "@/lib/auth/access";
 
 const UpdateClientSchema = z.object({
   name: z.string().min(1).max(200).optional(),
@@ -29,6 +30,8 @@ export async function GET(
     await requireAuth();
     const accountId = await getCurrentTenantId();
     const { id } = await params;
+    const currentUser = await getCurrentUser();
+    const access = await getMemberAccess(currentUser.id, accountId, currentUser.role);
 
     const client = await prisma.client.findFirst({
       where: {
@@ -40,6 +43,7 @@ export async function GET(
         projects: {
           where: {
             isDeleted: false,
+            ...(access.projectIds !== null && { id: { in: access.projectIds } }),
           },
           select: {
             id: true,
@@ -60,9 +64,7 @@ export async function GET(
       id: client.id,
       accountId: client.accountId,
       name: client.name,
-      email: client.email,
-      phone: client.phone,
-      notes: client.notes,
+      ...(canSeeClientContact(currentUser) && { email: client.email, phone: client.phone, notes: client.notes }),
       isArchived: client.isArchived,
       createdAt: client.createdAt,
       updatedAt: client.updatedAt,
@@ -89,6 +91,8 @@ export async function PUT(
     await requireManager();
     const accountId = await getCurrentTenantId();
     const { id } = await params;
+    const currentUser = await getCurrentUser();
+    const access = await getMemberAccess(currentUser.id, accountId, currentUser.role);
 
     const body = await request.json();
     const validated = UpdateClientSchema.parse(body);
@@ -136,6 +140,7 @@ export async function PUT(
         projects: {
           where: {
             isDeleted: false,
+            ...(access.projectIds !== null && { id: { in: access.projectIds } }),
           },
           select: {
             id: true,

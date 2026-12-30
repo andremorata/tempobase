@@ -92,3 +92,25 @@ describe("Manager limited to one task", () => {
     expect(db.findMany.mock.calls[0][0].where).toMatchObject({ accountId: "acct", taskId: { in: [TASK_A] } });
   });
 });
+
+describe("Bulk tag", () => {
+  const ids = (count: number, id: string) => Array(count).fill(id);
+
+  beforeEach(() => vi.clearAllMocks());
+
+  it.each([
+    ["entries", { entryIds: ids(1001, ENTRY_ID), tagIds: [TAG_ID] }],
+    ["tags", { entryIds: [ENTRY_ID], tagIds: ids(1001, TAG_ID) }],
+  ])("refuses more than 1,000 %s", async (_kind, body) => {
+    expect((await bulkTag(request(body))).status).toBe(400);
+    expect(db.findMany).not.toHaveBeenCalled();
+  });
+
+  it("takes 1,000 entries", async () => {
+    db.findMany.mockResolvedValue([]);
+
+    // 404 comes from the lookup, so the body was accepted
+    expect((await bulkTag(request({ entryIds: ids(1000, ENTRY_ID), tagIds: [TAG_ID] }))).status).toBe(404);
+    expect(db.findMany).toHaveBeenCalledOnce();
+  });
+});

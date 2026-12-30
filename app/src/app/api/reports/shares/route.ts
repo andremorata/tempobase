@@ -11,7 +11,7 @@ import { randomBytes } from "crypto";
 import { prisma } from "@/lib/db/prisma";
 import type { ReportGroupByInput } from "@/lib/api/types";
 import { requireAuth, requireTracker, getCurrentTenantId, getCurrentUser, authErrorResponse } from "@/lib/auth/helpers";
-import { MANAGER_ROLES, canModifyReport, getMemberAccess } from "@/lib/auth/access";
+import { canManageAllReports, canModifyReport, getMemberAccess } from "@/lib/auth/access";
 import { toPersistedReportGroupBy } from "@/lib/reports/group-by";
 import type { ChartGranularity } from "@/lib/reports/granularity";
 
@@ -79,11 +79,13 @@ export async function GET() {
     const accountId = await getCurrentTenantId();
     const currentUser = await getCurrentUser();
 
-    // Tokens are bearer credentials: only managers see links created by others
+    const access = await getMemberAccess(currentUser.id, accountId, currentUser.role);
+
+    // Tokens are bearer credentials: only managers with full access see links created by others
     const reports = await prisma.sharedReport.findMany({
       where: {
         accountId,
-        ...(MANAGER_ROLES.includes(currentUser.role) ? {} : { createdByUserId: currentUser.id }),
+        ...(canManageAllReports(currentUser, access) ? {} : { createdByUserId: currentUser.id }),
       },
       select: {
         id: true,
@@ -175,8 +177,9 @@ export async function POST(request: NextRequest) {
 
     // A share name must be unique within the account. If one already exists,
     // require explicit overwrite confirmation instead of silently creating a duplicate.
+    // Links of removed or deactivated creators no longer work, so their names are free.
     const existing = await prisma.sharedReport.findFirst({
-      where: { accountId, name: validated.name },
+      where: { accountId, name: validated.name, createdBy: { isActive: true, isDeleted: false } },
       orderBy: { createdAt: "desc" },
       select: { id: true, createdByUserId: true },
     });

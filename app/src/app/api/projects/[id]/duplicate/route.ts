@@ -11,7 +11,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db/prisma";
 import { toNumber } from "@/lib/db/decimal";
 import { requireManager, getCurrentTenantId, getCurrentUser, authErrorResponse } from "@/lib/auth/helpers";
-import { getMemberAccess, isProjectAccessible } from "@/lib/auth/access";
+import { getMemberAccess, isProjectAccessible, isTaskAccessible } from "@/lib/auth/access";
 
 const COPY_SUFFIX = " (copy)";
 const MAX_NAME_LENGTH = 200;
@@ -44,6 +44,8 @@ export async function POST(
     }
 
     const tasks = source.tasks.map((task) => ({ ...task, copyId: randomUUID() }));
+    // The copy has every task; the response lists only the ones the caller can access.
+    const visibleCopyIds = tasks.filter((task) => isTaskAccessible(access, task.id)).map((task) => task.copyId);
 
     const project = await prisma.$transaction(async (tx) => {
       const copy = await tx.project.create({
@@ -84,7 +86,10 @@ export async function POST(
         where: { id: copy.id },
         include: {
           client: { select: { id: true, name: true } },
-          tasks: { select: { id: true, name: true, hourlyRate: true } },
+          tasks: {
+            where: { id: { in: visibleCopyIds } },
+            select: { id: true, name: true, hourlyRate: true },
+          },
         },
       });
     });

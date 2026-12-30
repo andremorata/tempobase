@@ -11,6 +11,7 @@ const authMock = vi.hoisted(() => ({
 const accessMock = vi.hoisted(() => ({
   getMemberAccess: vi.fn(),
   isProjectAccessible: vi.fn(),
+  isTaskAccessible: vi.fn(),
 }));
 
 const prismaMock = vi.hoisted(() => ({
@@ -58,6 +59,7 @@ describe("POST /api/projects/[id]/duplicate", () => {
     authMock.getCurrentUser.mockResolvedValue({ id: "manager", role: "Manager" });
     accessMock.getMemberAccess.mockResolvedValue({ projectIds: null, taskIds: null, userId: null });
     accessMock.isProjectAccessible.mockReturnValue(true);
+    accessMock.isTaskAccessible.mockReturnValue(true);
     db.project.findFirst.mockResolvedValue(source);
     db.project.create.mockResolvedValue({ id: "copy" });
     db.project.findUniqueOrThrow.mockResolvedValue({
@@ -105,6 +107,27 @@ describe("POST /api/projects/[id]/duplicate", () => {
     expect(db.userTaskAccess.createMany).toHaveBeenCalledWith({
       data: [{ userId: "member-1", taskId: tasks[0].id, accountId: "acct" }],
     });
+  });
+
+  it.each([
+    ["every task to a manager with full access", ["task-1", "task-2"]],
+    ["only the accessible tasks to a manager limited by task", ["task-1"]],
+  ])("lists %s", async (_name, accessible) => {
+    accessMock.isTaskAccessible.mockImplementation((_access: unknown, id: string) => accessible.includes(id));
+    db.project.findUniqueOrThrow.mockImplementation(async ({ include }) => {
+      const copies = db.projectTask.createMany.mock.calls[0][0].data as Array<{ id: string }>;
+      return {
+        ...source,
+        client: null,
+        tasks: copies.filter((task) => include.tasks.where.id.in.includes(task.id)),
+      };
+    });
+
+    const { tasks } = await (await duplicate()).json();
+
+    expect(tasks.map((task: { name: string }) => task.name)).toEqual(["Design", "Build"].slice(0, accessible.length));
+    // The copy itself is complete
+    expect(db.projectTask.createMany.mock.calls[0][0].data).toHaveLength(2);
   });
 
   it("keeps the name within the column limit", async () => {
