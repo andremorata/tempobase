@@ -88,7 +88,7 @@
 - A user belongs to exactly one account.
 - A user has exactly one active role within the account.
 - Deactivated users retain historical data but cannot authenticate.
-- Report links created by a deactivated or removed user stop working.
+- Report links created by a deactivated or removed user stop working and leave the list of shared links.
 
 ### Client
 
@@ -153,6 +153,7 @@
 | TimeEntry | Edit/Delete others | Yes | Yes | Yes | No | No |
 | Report | View own | Yes | Yes | Yes | Yes | Yes |
 | Report | View team | Yes | Yes | Yes | No | Yes |
+| Report | View and change saved reports of others | Yes | Yes | Without project or task restrictions | No | No |
 | Report | Share/export | Yes | Yes | Yes | Depends on route | No |
 | CSV Import | Execute (own entries, within project/task access) | Yes | Yes | Yes | Yes | No |
 | Audit Log | View | Yes | Yes | No | No | No |

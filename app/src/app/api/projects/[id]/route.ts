@@ -33,6 +33,8 @@ export async function GET(
     await requireAuth();
     const accountId = await getCurrentTenantId();
     const { id } = await params;
+    const currentUser = await getCurrentUser();
+    const access = await getMemberAccess(currentUser.id, accountId, currentUser.role);
 
     const project = await prisma.project.findFirst({
       where: {
@@ -50,6 +52,7 @@ export async function GET(
         tasks: {
           where: {
             isDeleted: false,
+            ...(access.taskIds !== null && { id: { in: access.taskIds } }),
           },
           select: {
             id: true,
@@ -59,9 +62,6 @@ export async function GET(
         },
       },
     });
-
-    const currentUser = await getCurrentUser();
-    const access = await getMemberAccess(currentUser.id, accountId, currentUser.role);
 
     if (!project || !isProjectAccessible(access, project.id)) {
       return NextResponse.json(
@@ -178,6 +178,7 @@ export async function PUT(
         tasks: {
           where: {
             isDeleted: false,
+            ...(access.taskIds !== null && { id: { in: access.taskIds } }),
           },
           select: {
             id: true,
