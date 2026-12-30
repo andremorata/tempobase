@@ -81,10 +81,12 @@ export async function GET() {
 
     const access = await getMemberAccess(currentUser.id, accountId, currentUser.role);
 
-    // Tokens are bearer credentials: only managers with full access see links created by others
+    // Tokens are bearer credentials: only managers with full access see links created by others.
+    // Links of removed or deactivated creators no longer work, so nobody sees them.
     const reports = await prisma.sharedReport.findMany({
       where: {
         accountId,
+        createdBy: { isActive: true, isDeleted: false },
         ...(canManageAllReports(currentUser, access) ? {} : { createdByUserId: currentUser.id }),
       },
       select: {

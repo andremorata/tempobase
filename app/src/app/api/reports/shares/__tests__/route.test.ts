@@ -27,9 +27,14 @@ vi.mock("@/lib/db/prisma", () => ({
       findFirst: vi.fn(({ where }: { where: { name: string } }) =>
         Promise.resolve(where.name === db.report.name && db.creatorActive ? { ...db.report } : null)
       ),
-      findMany: vi.fn(({ where }: { where: { createdByUserId?: string } }) =>
-        Promise.resolve(db.reports.filter((r) => !where.createdByUserId || r.createdByUserId === where.createdByUserId))
-      ),
+      findMany: vi.fn(({ where }: { where: Record<string, unknown> & { createdBy?: Record<string, unknown> } }) => {
+        const { createdBy = {}, ...own } = where;
+        const matches = (row: Record<string, unknown>, filter: Record<string, unknown>) =>
+          Object.entries(filter).every(([key, value]) => row[key] === value);
+        return Promise.resolve(
+          db.reports.filter((r) => matches(r, own) && matches(r.createdBy as Record<string, unknown>, createdBy))
+        );
+      }),
       update: vi.fn(({ data }: { data: Record<string, unknown> }) => {
         Object.assign(db.report, data);
         return Promise.resolve({ ...db.report });
@@ -161,15 +166,19 @@ describe("Listing shared reports", () => {
   const list = async () => ((await (await GET()).json()) as Array<{ id: string }>).map((r) => r.id);
 
   beforeEach(() => {
+    const createdBy = { isActive: true, isDeleted: false };
     db.reports = [
-      { ...original, id: "own", createdByUserId: "user-1" },
-      { ...original, id: "other", createdByUserId: "user-2" },
+      { ...original, id: "own", createdByUserId: "user-1", createdBy },
+      { ...original, id: "other", createdByUserId: "user-2", createdBy },
+      { ...original, id: "removed", createdByUserId: "user-3", createdBy: { isActive: true, isDeleted: true } },
+      { ...original, id: "deactivated", createdByUserId: "user-4", createdBy: { isActive: false, isDeleted: false } },
+      { ...original, id: "elsewhere", accountId: "acct-2", createdByUserId: "user-5", createdBy },
     ];
     db.projectAccess = [];
     db.taskAccess = [];
   });
 
-  it.each(["Owner", "Admin", "Manager"])("shows every link to %s with full access", async (role) => {
+  it.each(["Owner", "Admin", "Manager"])("shows every working link of the workspace to %s with full access", async (role) => {
     db.user = { id: "user-1", role };
 
     expect(await list()).toEqual(["own", "other"]);

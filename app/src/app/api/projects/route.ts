@@ -7,7 +7,6 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db/prisma";
 import { toNumber } from "@/lib/db/decimal";
 import { requireManager, requireAuth, getCurrentTenantId, getCurrentUser, authErrorResponse } from "@/lib/auth/helpers";
@@ -21,21 +20,14 @@ export async function GET() {
     const accountId = await getCurrentTenantId();
     const currentUser = await getCurrentUser();
 
-    const where: Prisma.ProjectWhereInput = { accountId, isDeleted: false };
-
-    // Enforce project-level access restrictions for non-Owner/Admin users
-    if (currentUser.role !== "Owner" && currentUser.role !== "Admin") {
-      const projectAccess = await prisma.userProjectAccess.findMany({
-        where: { userId: currentUser.id, accountId },
-        select: { projectId: true },
-      });
-      if (projectAccess.length > 0) {
-        where.id = { in: projectAccess.map((a) => a.projectId) };
-      }
-    }
+    const access = await getMemberAccess(currentUser.id, accountId, currentUser.role);
 
     const projects = await prisma.project.findMany({
-      where,
+      where: {
+        accountId,
+        isDeleted: false,
+        ...(access.projectIds !== null && { id: { in: access.projectIds } }),
+      },
       include: {
         client: {
           select: {
@@ -46,6 +38,7 @@ export async function GET() {
         tasks: {
           where: {
             isDeleted: false,
+            ...(access.taskIds !== null && { id: { in: access.taskIds } }),
           },
           select: {
             id: true,

@@ -9,7 +9,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db/prisma";
 import type { ReportGroupByInput } from "@/lib/api/types";
-import { requireAuth, getCurrentTenantId, getCurrentUserId, authErrorResponse } from "@/lib/auth/helpers";
+import { requireAuth, getCurrentTenantId, getCurrentUser, getCurrentUserId, authErrorResponse } from "@/lib/auth/helpers";
+import { canManageAllReports, getMemberAccess } from "@/lib/auth/access";
 import { toPersistedReportGroupBy } from "@/lib/reports/group-by";
 import type { ChartGranularity } from "@/lib/reports/granularity";
 
@@ -73,10 +74,14 @@ export async function GET() {
   try {
     await requireAuth();
     const accountId = await getCurrentTenantId();
+    const currentUser = await getCurrentUser();
+    const access = await getMemberAccess(currentUser.id, accountId, currentUser.role);
 
+    // Same rule as PUT and DELETE: only managers with full access reach reports created by others
     const reports = await prisma.savedReport.findMany({
       where: {
         accountId,
+        ...(canManageAllReports(currentUser, access) ? {} : { createdByUserId: currentUser.id }),
       },
       select: {
         id: true,

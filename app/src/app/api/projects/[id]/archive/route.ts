@@ -6,6 +6,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db/prisma";
+import { toNumber } from "@/lib/db/decimal";
 import { requireManager, getCurrentTenantId, getCurrentUser, authErrorResponse } from "@/lib/auth/helpers";
 import { getMemberAccess, isProjectAccessible } from "@/lib/auth/access";
 
@@ -56,6 +57,7 @@ export async function POST(
         tasks: {
           where: {
             isDeleted: false,
+            ...(access.taskIds !== null && { id: { in: access.taskIds } }),
           },
           select: {
             id: true,
@@ -74,13 +76,16 @@ export async function POST(
       color: project.color,
       status: project.status,
       billingType: project.billingType,
-      hourlyRate: project.hourlyRate,
-      budgetHours: project.budgetHours,
+      hourlyRate: project.hourlyRate === null ? null : toNumber(project.hourlyRate),
+      budgetHours: project.budgetHours === null ? null : toNumber(project.budgetHours),
       isArchived: project.status === "Archived",
       createdAt: project.createdAt,
       updatedAt: project.updatedAt,
       client: project.client,
-      tasks: project.tasks,
+      tasks: project.tasks.map((task) => ({
+        ...task,
+        hourlyRate: task.hourlyRate === null ? null : toNumber(task.hourlyRate),
+      })),
     });
   } catch (error) {
     const authResponse = authErrorResponse(error);
