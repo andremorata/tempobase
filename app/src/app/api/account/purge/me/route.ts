@@ -9,6 +9,7 @@ import { z } from "zod";
 import bcrypt from "bcryptjs";
 import { prisma } from "@/lib/db/prisma";
 import { requireAuth, authErrorResponse } from "@/lib/auth/helpers";
+import { isLastActiveOwner, lastOwnerResponse } from "@/lib/auth/last-owner";
 import { createAuditLog } from "@/lib/audit/logger";
 
 const DeleteCurrentUserSchema = z.object({
@@ -62,14 +63,21 @@ export async function POST(request: NextRequest) {
     }
 
     // Soft delete user
-    await prisma.user.update({
-      where: { id: userId },
-      data: {
-        isDeleted: true,
-        isActive: false,
-        updatedAt: new Date(),
-      },
+    const deleted = await prisma.$transaction(async (tx) => {
+      if (await isLastActiveOwner(tx, actor.accountId, userId)) return false;
+
+      await tx.user.update({
+        where: { id: userId },
+        data: {
+          isDeleted: true,
+          isActive: false,
+          updatedAt: new Date(),
+        },
+      });
+      return true;
     });
+
+    if (!deleted) return lastOwnerResponse();
 
     await createAuditLog({
       accountId: actor.accountId,

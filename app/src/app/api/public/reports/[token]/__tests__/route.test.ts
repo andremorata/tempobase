@@ -14,7 +14,7 @@ vi.mock("@/lib/db/prisma", () => ({
 import { prisma } from "@/lib/db/prisma";
 import { GET } from "../route";
 
-function sharedReport(accountDeleted: boolean, createdBy = { id: "user-1", role: "Owner", canViewAmounts: true }) {
+function sharedReport(accountDeleted: boolean, creator: Record<string, unknown> = {}) {
   return {
     id: "share-1",
     accountId: "acct-1",
@@ -23,7 +23,7 @@ function sharedReport(accountDeleted: boolean, createdBy = { id: "user-1", role:
     filtersJson: "{}",
     expiresAt: null,
     account: { isDeleted: accountDeleted },
-    createdBy,
+    createdBy: { id: "user-1", role: "Owner", canViewAmounts: true, isActive: true, isDeleted: false, ...creator },
   } as unknown as Awaited<ReturnType<typeof prisma.sharedReport.findUnique>>;
 }
 
@@ -47,6 +47,19 @@ describe("Public shared report route", () => {
     expect(mockedPrisma.timeEntry.findMany).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["deactivated", { isActive: false }],
+    ["removed", { isActive: false, isDeleted: true }],
+  ])("returns 404 without reading entries when the creator was %s", async (_state, creator) => {
+    mockedPrisma.sharedReport.findUnique.mockResolvedValue(sharedReport(false, creator));
+
+    const response = await call();
+
+    expect(response.status).toBe(404);
+    expect(await response.json()).toEqual({ error: "Shared report not found" });
+    expect(mockedPrisma.timeEntry.findMany).not.toHaveBeenCalled();
+  });
+
   it("never shows more than a restricted creator can see", async () => {
     mockedPrisma.sharedReport.findUnique.mockResolvedValue(
       sharedReport(false, { id: "member-1", role: "Member", canViewAmounts: false })
@@ -63,7 +76,7 @@ describe("Public shared report route", () => {
     );
   });
 
-  it("serves the report while the workspace is active", async () => {
+  it("serves the report while the workspace and the creator are active", async () => {
     mockedPrisma.sharedReport.findUnique.mockResolvedValue(sharedReport(false));
 
     const response = await call();

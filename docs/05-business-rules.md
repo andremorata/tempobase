@@ -79,7 +79,7 @@
 - Required: `name`, `slug`.
 - Every tenant-scoped record must belong to exactly one account.
 - Only an Owner can delete the account.
-- The account must always have at least one Owner.
+- The account must always have at least one active Owner. The last one makes another member an Owner before leaving, or deletes the workspace.
 
 ### User
 
@@ -88,6 +88,7 @@
 - A user belongs to exactly one account.
 - A user has exactly one active role within the account.
 - Deactivated users retain historical data but cannot authenticate.
+- Report links created by a deactivated or removed user stop working.
 
 ### Client
 
@@ -144,6 +145,7 @@
 | User | Toggle canViewAmounts | Yes | Yes | No | No | No |
 | User | Deactivate | Yes | Yes | No | No | No |
 | Client | Create/Edit | Yes | Yes | Yes | No | No |
+| Client | View email, phone and notes | Yes | Yes | Yes | No | No |
 | Project | Create/Edit | Yes | Yes | Yes | No | No |
 | Task | Create/Edit | Yes | Yes | Yes | No | No |
 | Tag | Create/Edit | Yes | Yes | Yes | Yes | No |

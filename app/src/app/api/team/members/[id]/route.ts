@@ -9,6 +9,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db/prisma";
 import { getCurrentTenantId, requireOwnerOrAdmin, getCurrentUserId, authErrorResponse } from "@/lib/auth/helpers";
+import { isLastActiveOwner, lastOwnerResponse } from "@/lib/auth/last-owner";
 import { createAuditLog } from "@/lib/audit/logger";
 import type { UserRole } from "@prisma/client";
 
@@ -65,24 +66,31 @@ export async function PUT(
     }
 
     // Update member settings
-    const updatedMember = await prisma.user.update({
-      where: { id },
-      data: {
-        ...(validated.role !== undefined && { role: validated.role }),
-        ...(validated.canViewAmounts !== undefined && { canViewAmounts: validated.canViewAmounts }),
-        updatedAt: new Date(),
-      },
-      select: {
-        id: true,
-        email: true,
-        firstName: true,
-        lastName: true,
-        role: true,
-        isActive: true,
-        canViewAmounts: true,
-        createdAt: true,
-      },
+    const updatedMember = await prisma.$transaction(async (tx) => {
+      const demotes = validated.role !== undefined && validated.role !== "Owner";
+      if (demotes && (await isLastActiveOwner(tx, accountId, id))) return null;
+
+      return tx.user.update({
+        where: { id },
+        data: {
+          ...(validated.role !== undefined && { role: validated.role }),
+          ...(validated.canViewAmounts !== undefined && { canViewAmounts: validated.canViewAmounts }),
+          updatedAt: new Date(),
+        },
+        select: {
+          id: true,
+          email: true,
+          firstName: true,
+          lastName: true,
+          role: true,
+          isActive: true,
+          canViewAmounts: true,
+          createdAt: true,
+        },
+      });
     });
+
+    if (!updatedMember) return lastOwnerResponse();
 
     if (updatedMember.role !== member.role) {
       await createAuditLog({
@@ -178,14 +186,21 @@ export async function DELETE(
     }
 
     // Soft delete the member
-    await prisma.user.update({
-      where: { id },
-      data: {
-        isDeleted: true,
-        isActive: false,
-        updatedAt: new Date(),
-      },
+    const removed = await prisma.$transaction(async (tx) => {
+      if (await isLastActiveOwner(tx, accountId, id)) return false;
+
+      await tx.user.update({
+        where: { id },
+        data: {
+          isDeleted: true,
+          isActive: false,
+          updatedAt: new Date(),
+        },
+      });
+      return true;
     });
+
+    if (!removed) return lastOwnerResponse();
 
     await createAuditLog({
       accountId,
